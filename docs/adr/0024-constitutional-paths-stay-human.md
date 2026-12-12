@@ -1,0 +1,6 @@
+# ADR-0024: Constitutional paths stay human-owned
+
+- Status: Accepted
+- Date: 2026-12-12
+
+In the context of AME's agents writing most of AME's own code, facing the risk that a self-authored PR loosens AME's own governance, we decided to protect the constitutional paths (upper layers, the provenance pipeline, the widening App, secrets rules and the judge itself) with CODEOWNERS and branch protection requiring the owner's review, so agents may propose changes there but never merge them, and against trusting review by another agent or a model gate, to achieve governance that AME can't weaken by itself, accepting that changes on those paths stay bottlenecked on the owner.
