@@ -58,3 +58,4 @@ This folder is the canonical copy, in the AME repo on GitHub.
 |---|---|
 | [HLD-0001: AME platform](design/hld-0001-ame-platform.md) | Draft |
 | [DDD-0001: M0 homelab boxes](design/ddd-0001-m0-homelab-boxes.md) | Draft |
+| [DDD-0002: M1 seed and attended dogfooding loop](design/ddd-0002-m1-attended-self-building.md) | Draft |
