@@ -12,6 +12,8 @@ let
     // {
       inherit pkgs;
       profile = "staging";
+      # headscale on the test node. Pods reach the node on its own address.
+      tailscaleLoginServer = "http://192.168.1.1:8080";
     }
   );
   deploy = mkDeploy {
@@ -41,7 +43,43 @@ pkgs.testers.runNixOSTest {
           "--disable=coredns,metrics-server,servicelb,traefik"
         ];
       };
-      environment.systemPackages = [ deploy ];
+      # A tailnet control server for the boxes' Tailscale sidecars.
+      services.headscale = {
+        enable = true;
+        address = "0.0.0.0";
+        port = 8080;
+        settings = {
+          server_url = "http://192.168.1.1:8080";
+          dns = {
+            base_domain = "tailnet.test";
+            magic_dns = false;
+            override_local_dns = false;
+          };
+          # No internet in the test, so no DERP map to fetch. headscale needs one region, and login never uses it.
+          derp = {
+            urls = [ ];
+            paths = [
+              # YAML, not JSON: the region id is an integer map key.
+              (pkgs.writeText "derp.yaml" ''
+                regions:
+                  900:
+                    regionid: 900
+                    regioncode: test
+                    regionname: Unused
+                    nodes:
+                      - name: 900a
+                        regionid: 900
+                        hostname: derp.invalid
+              '')
+            ];
+          };
+        };
+      };
+      networking.firewall.allowedTCPPorts = [ 8080 ];
+      environment.systemPackages = [
+        deploy
+        pkgs.jq
+      ];
     };
   testScript = ''
     machine.wait_for_unit("k3s.service")
@@ -59,6 +97,20 @@ pkgs.testers.runNixOSTest {
             assert machine.succeed(f"k3s kubectl exec {pod} -- printenv AME_LOGIN").strip() == login
             machine.succeed(f"k3s kubectl exec {pod} -- test -f /etc/claude-code/managed-settings.json")
             machine.succeed(f"k3s kubectl exec {pod} -- claude --version")
+
+    with subtest("the Tailscale sidecar waits for a key, then joins as box-<login>"):
+        pod = "-n u-user-a box-user-a-0"
+        machine.wait_until_succeeds(f"k3s kubectl logs {pod} -c tailscale | grep -q 'waiting for a Tailscale auth key'", timeout=60)
+        machine.wait_for_unit("headscale.service")
+        machine.succeed("headscale users create boxes")
+        user_id = machine.succeed("headscale users list -o json | jq -r '.[] | select(.name == \"boxes\") | .id'").strip()
+        key = machine.succeed(f"headscale preauthkeys create --user {user_id} --expiration 1h -o json | jq -r .key").strip()
+        machine.succeed(f"k3s kubectl -n u-user-a create secret generic tailscale-auth --from-literal=authkey={key}")
+        # The kubelet refreshes a secret volume within about a minute, and the sidecar checks every 30 seconds.
+        machine.wait_until_succeeds("headscale nodes list -o json | jq -e 'any(.[]; .given_name == \"box-user-a\")'", timeout=240)
+        # The box container sees neither the key nor the node key.
+        machine.fail(f"k3s kubectl exec {pod} -c box -- test -e /run/secrets/tailscale")
+        machine.fail(f"k3s kubectl exec {pod} -c box -- test -e /var/lib/tailscale")
 
     with subtest("a second deploy skips the import and changes nothing"):
         out = machine.succeed("ame-deploy 2>&1")

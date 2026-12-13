@@ -16,7 +16,7 @@ let
       remoteControl = false;
       tailscale = true;
     };
-    # Rancher Desktop on a laptop: no tailnet operator, reach boxes with port-forward.
+    # Rancher Desktop on a laptop: no tailnet, reach boxes with port-forward.
     demo = {
       oidc = false;
       remoteControl = true;
@@ -38,6 +38,8 @@ in
   homeSize ? "20Gi",
   # Must match ame.host.oidc.usernamePrefix on the host.
   oidcUsernamePrefix ? "oidc:",
+  # The tailnet's control server, for example a headscale URL. null means Tailscale's own.
+  tailscaleLoginServer ? null,
 }:
 let
   profileConfig =
@@ -160,14 +162,7 @@ let
       {
         apiVersion = "v1";
         kind = "Service";
-        metadata =
-          meta
-          // lib.optionalAttrs profileConfig.tailscale {
-            annotations = {
-              "tailscale.com/expose" = "true";
-              "tailscale.com/hostname" = name;
-            };
-          };
+        metadata = meta;
         spec = {
           selector = labels;
           ports = [
@@ -189,6 +184,14 @@ let
           selector.matchLabels = labels;
           template = {
             metadata.labels = labels;
+            spec.volumes = lib.optional profileConfig.tailscale {
+              name = "tailscale-auth";
+              # Optional, so the box starts before the key exists. The sidecar waits for it.
+              secret = {
+                secretName = "tailscale-auth";
+                optional = true;
+              };
+            };
             spec.containers = [
               {
                 name = "box";
@@ -220,7 +223,35 @@ let
                   }
                 ];
               }
-            ];
+            ]
+            # Joins the tailnet as box-<login> and forwards to the box's sshd over the pod's loopback.
+            ++ lib.optional profileConfig.tailscale {
+              name = "tailscale";
+              image = imageRef;
+              imagePullPolicy = "IfNotPresent";
+              command = [ "/bin/ame-tailscale" ];
+              env = lib.mapAttrsToList lib.nameValuePair (
+                {
+                  AME_LOGIN = id.login;
+                  AME_TAILSCALE_AUTH_KEY_FILE = "/run/secrets/tailscale/authkey";
+                  AME_TAILSCALE_STATE_DIR = "/var/lib/tailscale";
+                }
+                // lib.optionalAttrs (tailscaleLoginServer != null) {
+                  AME_TAILSCALE_LOGIN_SERVER = tailscaleLoginServer;
+                }
+              );
+              volumeMounts = [
+                {
+                  name = "tailscale-auth";
+                  mountPath = "/run/secrets/tailscale";
+                  readOnly = true;
+                }
+                {
+                  name = "tailscale-state";
+                  mountPath = "/var/lib/tailscale";
+                }
+              ];
+            };
           };
           volumeClaimTemplates = [
             {
@@ -237,7 +268,20 @@ let
               };
               status.phase = "Pending";
             }
-          ];
+          ]
+          # The sidecar's node key. Apart from home, so the box can't read it.
+          ++ lib.optional profileConfig.tailscale {
+            apiVersion = "v1";
+            kind = "PersistentVolumeClaim";
+            metadata.name = "tailscale-state";
+            spec = {
+              storageClassName = "local-path";
+              accessModes = [ "ReadWriteOnce" ];
+              resources.requests.storage = "64Mi";
+              volumeMode = "Filesystem";
+            };
+            status.phase = "Pending";
+          };
         };
       }
     ]
