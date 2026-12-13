@@ -107,6 +107,14 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"{ssh} tmux list-windows -t main | grep remote-control", timeout=30)
         path = machine.succeed(f"{ssh} \"tmux display -p -t main:remote-control '#{{pane_current_path}}'\"").strip()
         assert path == "/home/user-a/work", path
-        assert machine.succeed(f"{ssh} stat -c %U work").strip() == "user-a"
+        assert machine.succeed(f"{ssh} stat -c %U work work/.git").split() == ["user-a", "user-a"]
+
+    with subtest("~/work is a git repo with a commit, and a restart keeps its history"):
+        machine.succeed(f"{ssh} git -C work rev-parse --verify HEAD")
+        machine.succeed(f"{ssh} 'echo kept > work/notes.txt && git -C work commit -q --allow-empty -m second'")
+        machine.succeed("docker rm -f box")
+        start("-e AME_REMOTE_CONTROL=true")
+        assert machine.succeed(f"{ssh} git -C work rev-list --count HEAD").strip() == "2"
+        machine.succeed(f"{ssh} grep -q kept work/notes.txt")
   '';
 }
