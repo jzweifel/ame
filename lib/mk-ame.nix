@@ -1,4 +1,4 @@
-# lib.mkAme (DDD-0001): identities + layers + profile -> rendered stacks and a
+# lib.mkAme: identities + layers + profile -> rendered stacks and a
 # Kubernetes manifest bundle with one box per identity.
 { lib }:
 let
@@ -10,13 +10,13 @@ let
       remoteControl = true;
       tailscale = true;
     };
-    # ame-stg (DDD-0002): fake identities, nothing signs in to Claude, cluster-admin kubeconfig.
+    # Staging host: fake identities, nothing signs in to Claude, cluster-admin kubeconfig.
     staging = {
       oidc = false;
       remoteControl = false;
       tailscale = true;
     };
-    # Rancher Desktop on a laptop (PDR-0007): no tailnet operator, reach boxes with port-forward.
+    # Rancher Desktop on a laptop: no tailnet operator, reach boxes with port-forward.
     demo = {
       oidc = false;
       remoteControl = true;
@@ -186,11 +186,11 @@ let
                   AME_LOGIN = id.login;
                   AME_PROFILE = profile;
                   AME_STACK = "${stack}";
-                  # The store hash identifies the exact stack, for the AME-Stack trailer (ADR-0008).
+                  # The store hash identifies the exact stack, for the AME-Stack commit trailer.
                   AME_STACK_HASH = builtins.substring 0 32 (baseNameOf "${stack}");
                   AME_CREDENTIAL_MODE = id.credentialMode;
                   AME_REMOTE_CONTROL = lib.boolToString profileConfig.remoteControl;
-                  # The image is read-only, so Claude Code upgrades by rebuild (ADR-0002).
+                  # The image is read-only, so Claude Code upgrades by rebuild.
                   DISABLE_AUTOUPDATER = "1";
                   HOME = "/home/${id.login}";
                 };

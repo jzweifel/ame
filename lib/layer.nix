@@ -1,4 +1,4 @@
-# The harness-neutral layer schema (ADR-0004, ADR-0005). Every layer file is a
+# The harness-neutral layer schema. Every layer file is a
 # module that sets these options. lib.evalModules merges a stack of layers.
 { lib, ... }:
 let

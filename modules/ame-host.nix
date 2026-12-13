@@ -60,7 +60,7 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        # Older Tailscale silently falls back to classical key exchange (ADR-0013).
+        # Older Tailscale silently falls back to classical key exchange.
         assertion = lib.versionAtLeast config.services.tailscale.package.version "1.106";
         message = "ame.host needs Tailscale 1.106 or later for post-quantum key exchange.";
       }
@@ -91,7 +91,7 @@ in
     services.openssh = {
       enable = true;
       settings = {
-        # ML-KEM only: clients without post-quantum key exchange fail closed (ADR-0013).
+        # ML-KEM only: clients without post-quantum key exchange fail closed.
         KexAlgorithms = [ "mlkem768x25519-sha256" ];
         PasswordAuthentication = false;
         KbdInteractiveAuthentication = false;

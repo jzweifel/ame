@@ -1,4 +1,4 @@
-# The identity schema (DDD-0001). One submodule per GitHub login.
+# The identity schema. One submodule per GitHub login.
 { lib, name, ... }:
 let
   inherit (lib) mkOption types;
@@ -45,7 +45,7 @@ in
     credentialMode = mkOption {
       type = types.enum [ "subscription" ];
       default = "subscription";
-      description = "Credential mode (ADR-0006). M0 supports only subscription mode.";
+      description = "How the box signs in to the model provider. Only subscription mode (the user signs in inside the box) exists so far.";
     };
   };
 }

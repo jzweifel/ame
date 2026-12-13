@@ -1,4 +1,4 @@
-# The Claude Code renderer (ADR-0005). It turns merged layers into files, as a
+# The Claude Code renderer. It turns merged layers into files, as a
 # list of { path; text } or { path; source } entries relative to the stack root.
 # Upper layers go to the managed scope (managed/ mirrors /etc/claude-code).
 # The personal layer goes to the user scope (user/ mirrors ~/.claude).
