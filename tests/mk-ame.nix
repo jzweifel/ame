@@ -1,0 +1,96 @@
+# Checks for lib.mkAme against the fake stack in examples/stack.
+{ pkgs, mkAme }:
+let
+  example = import ../examples/stack;
+  ame =
+    profile:
+    mkAme (
+      example
+      // {
+        inherit pkgs profile;
+        image = "ame-box:test";
+      }
+    );
+  homelab = ame "homelab";
+  staging = ame "staging";
+  demo = ame "demo";
+
+  # Evaluation must fail for bad input. tryEval catches throw and assert, not type errors,
+  # so these cases only use the throws that mkAme raises itself.
+  fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
+  withLayers =
+    layers:
+    mkAme (
+      example
+      // {
+        inherit pkgs layers;
+        profile = "homelab";
+        image = "ame-box:test";
+      }
+    );
+in
+assert fails (ame "prod").manifests;
+assert fails
+  (withLayers (
+    example.layers
+    // {
+      company.mcpServers.local = {
+        type = "stdio";
+        command = "x";
+      };
+    }
+  )).stacks.user-a.drvPath;
+assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
+{
+  mk-ame =
+    pkgs.runCommand "check-mk-ame"
+      {
+        nativeBuildInputs = [ pkgs.jq ];
+        a = homelab.stacks.user-a;
+        b = homelab.stacks.user-b;
+        inherit (homelab) bundle;
+        staging = staging.bundle;
+        demo = demo.bundle;
+      }
+      ''
+        set -euo pipefail
+        check() { if ! jq -e "$2" "$1" > /dev/null; then echo "FAIL: $1: $2"; exit 1; fi; }
+
+        # Upper layers render to the managed scope, the personal layer to the user scope.
+        check $a/managed/managed-settings.json '.permissions.deny == ["Bash(gh pr merge:*)"]'
+        check $a/managed/managed-settings.json '.permissions.allow == ["Bash(nix flake check:*)"]'
+        check $a/managed/managed-settings.json '.availableModels == ["opus","sonnet"]'
+        check $a/managed/managed-settings.json '.managedMcpServers.search.type == "http"'
+        check $a/user/settings.json '.permissions.allow == ["Bash(rg:*)"]'
+        check $a/user-mcp.json '.mcpServers.notes.command == "notes-mcp"'
+        test -f $a/managed/.claude/skills/hello/SKILL.md
+        grep -q "company engineering handbook" $a/managed/CLAUDE.md
+        grep -q "repo's CLAUDE.md" $a/managed/CLAUDE.md
+        ! grep -q "short answers" $a/managed/CLAUDE.md
+        grep -q "short answers" $a/user/CLAUDE.md
+
+        # Packages from every layer, and mkForce in an upper layer beats the personal layer.
+        test -x $a/env/bin/jq
+        test -x $a/env/bin/rg
+        grep -q "rebase = true" $a/etc/gitconfig
+        grep -q "email = \"user-a@example.com\"" $a/etc/gitconfig
+        grep -q "ssh-ed25519" $a/etc/ssh/authorized_keys
+
+        # user-b has no team or personal layer, so it gets only the company layer.
+        test ! -e $b/env/bin/jq
+        test ! -e $b/user/CLAUDE.md
+        check $b/managed/managed-settings.json '.permissions | has("allow") | not'
+
+        # Bundle: four objects per identity on homelab, no RoleBinding without OIDC.
+        check $bundle '.kind == "List" and (.items | length) == 8'
+        check $bundle '[.items[] | select(.kind == "Namespace") | .metadata.name] | sort == ["u-user-a","u-user-b"]'
+        check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-a") | .subjects[0].name == "oidc:user-a"'
+        check $bundle '.items[] | select(.kind == "Service" and .metadata.name == "box-user-a") | .metadata.annotations["tailscale.com/expose"] == "true"'
+        check $bundle ".items[] | select(.kind == \"StatefulSet\" and .metadata.name == \"box-user-a\") | .spec.template.spec.containers[0].env | from_entries | .AME_STACK == \"$a\" and .AME_REMOTE_CONTROL == \"true\""
+        check $staging '[.items[] | select(.kind == "RoleBinding")] | length == 0'
+        check $staging '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_REMOTE_CONTROL == "false"'
+        check $demo '[.items[] | select(.kind == "Service") | .metadata.annotations] | all(. == null)'
+
+        touch $out
+      '';
+}

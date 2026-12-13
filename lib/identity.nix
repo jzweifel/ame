@@ -1,0 +1,51 @@
+# The identity schema (DDD-0001). One submodule per GitHub login.
+{ lib, name, ... }:
+let
+  inherit (lib) mkOption types;
+in
+{
+  options = {
+    login = mkOption {
+      # The login names Kubernetes objects, so it must be a DNS label.
+      type = types.strMatching "[a-z0-9]([-a-z0-9]*[a-z0-9])?";
+      default = name;
+      description = "GitHub login, in lower case. Names the namespace `u-<login>` and the service `box-<login>`.";
+    };
+
+    git = {
+      name = mkOption {
+        type = types.str;
+        description = "Commit author name.";
+      };
+      email = mkOption {
+        type = types.str;
+        description = "Commit author email.";
+      };
+    };
+
+    sshKeys = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = "Public keys allowed to log in to the box, for example from `github.com/<login>.keys`.";
+    };
+
+    layers = {
+      orgs = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Names of the org layers that apply.";
+      };
+      teams = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Names of the team layers that apply.";
+      };
+    };
+
+    credentialMode = mkOption {
+      type = types.enum [ "subscription" ];
+      default = "subscription";
+      description = "Credential mode (ADR-0006). M0 supports only subscription mode.";
+    };
+  };
+}

@@ -1,0 +1,261 @@
+# lib.mkAme (DDD-0001): identities + layers + profile -> rendered stacks and a
+# Kubernetes manifest bundle with one box per identity.
+{ lib }:
+let
+  renderClaudeCode = import ./claude-code.nix { inherit lib; };
+
+  profiles = {
+    homelab = {
+      oidc = true;
+      remoteControl = true;
+      tailscale = true;
+    };
+    # ame-stg (DDD-0002): fake identities, nothing signs in to Claude, cluster-admin kubeconfig.
+    staging = {
+      oidc = false;
+      remoteControl = false;
+      tailscale = true;
+    };
+    # Rancher Desktop on a laptop (PDR-0007): no tailnet operator, reach boxes with port-forward.
+    demo = {
+      oidc = false;
+      remoteControl = true;
+      tailscale = false;
+    };
+  };
+in
+{
+  # The nixpkgs to build stacks with. Use the box image's architecture.
+  pkgs,
+  # Identity definitions keyed by GitHub login (see ./identity.nix).
+  identities,
+  # Layer modules (see ./layer.nix): { company; org.<name>; team.<name>; personal.<login>; }.
+  # Each value is anything lib.evalModules accepts: a path, an attribute set or a function.
+  layers,
+  # One of the profile names above.
+  profile,
+  # The box image the StatefulSets run.
+  image,
+  homeSize ? "20Gi",
+  # Must match ame.host.oidc.usernamePrefix on the host.
+  oidcUsernamePrefix ? "oidc:",
+}:
+let
+  profileConfig =
+    profiles.${profile}
+      or (throw "ame: unknown profile \"${profile}\". Use one of: ${lib.concatStringsSep ", " (lib.attrNames profiles)}");
+
+  ids =
+    (lib.evalModules {
+      modules = [
+        {
+          options.identities = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.submodule ./identity.nix);
+          };
+          config.identities = identities;
+        }
+      ];
+    }).config.identities;
+
+  pick =
+    kind: name:
+    layers.${kind}.${name}
+      or (throw "ame: no ${kind} layer named \"${name}\". Add it to layers.${kind}.");
+
+  evalLayers =
+    modules:
+    (lib.evalModules {
+      specialArgs = { inherit pkgs; };
+      modules = [ ./layer.nix ] ++ modules;
+    }).config;
+
+  mkStack =
+    id:
+    let
+      upperModules =
+        lib.optional (layers ? company) layers.company
+        ++ map (pick "org") id.layers.orgs
+        ++ map (pick "team") id.layers.teams;
+      personalModules = lib.optional (layers ? personal.${id.login}) layers.personal.${id.login};
+
+      merged = evalLayers (upperModules ++ personalModules);
+      files =
+        renderClaudeCode {
+          upper = evalLayers upperModules;
+          personal = evalLayers personalModules;
+        }
+        ++ [
+          {
+            path = "etc/gitconfig";
+            text = lib.generators.toGitINI (
+              lib.recursiveUpdate merged.git {
+                user = {
+                  inherit (id.git) name email;
+                };
+              }
+            );
+          }
+          {
+            path = "etc/ssh/authorized_keys";
+            text = lib.concatMapStrings (k: k + "\n") id.sshKeys;
+          }
+        ];
+      env = pkgs.buildEnv {
+        name = "ame-env-${id.login}";
+        paths = merged.packages;
+      };
+      install =
+        f:
+        let
+          src = f.source or (pkgs.writeText (baseNameOf f.path) f.text);
+        in
+        ''
+          mkdir -p "$out/$(dirname ${lib.escapeShellArg f.path})"
+          cp -rL ${src} "$out/"${lib.escapeShellArg f.path}
+        '';
+    in
+    pkgs.runCommand "ame-stack-${id.login}" { } ''
+      mkdir -p $out
+      ln -s ${env} $out/env
+      ${lib.concatMapStrings install files}
+    '';
+
+  stacks = lib.mapAttrs (_: mkStack) ids;
+
+  boxManifests =
+    id:
+    let
+      ns = "u-${id.login}";
+      name = "box-${id.login}";
+      labels = {
+        "app.kubernetes.io/name" = "ame-box";
+        "app.kubernetes.io/instance" = name;
+      };
+      stack = stacks.${id.login};
+      meta = {
+        inherit name labels;
+        namespace = ns;
+      };
+    in
+    [
+      {
+        apiVersion = "v1";
+        kind = "Namespace";
+        metadata = {
+          name = ns;
+          inherit labels;
+        };
+      }
+      {
+        apiVersion = "v1";
+        kind = "Service";
+        metadata =
+          meta
+          // lib.optionalAttrs profileConfig.tailscale {
+            annotations = {
+              "tailscale.com/expose" = "true";
+              "tailscale.com/hostname" = name;
+            };
+          };
+        spec = {
+          selector = labels;
+          ports = [
+            {
+              name = "ssh";
+              port = 22;
+              targetPort = "ssh";
+            }
+          ];
+        };
+      }
+      {
+        apiVersion = "apps/v1";
+        kind = "StatefulSet";
+        metadata = meta;
+        spec = {
+          serviceName = name;
+          replicas = 1;
+          selector.matchLabels = labels;
+          template = {
+            metadata.labels = labels;
+            spec.containers = [
+              {
+                name = "box";
+                inherit image;
+                env = lib.mapAttrsToList lib.nameValuePair {
+                  AME_LOGIN = id.login;
+                  AME_PROFILE = profile;
+                  AME_STACK = "${stack}";
+                  # The store hash identifies the exact stack, for the AME-Stack trailer (ADR-0008).
+                  AME_STACK_HASH = builtins.substring 0 32 (baseNameOf "${stack}");
+                  AME_CREDENTIAL_MODE = id.credentialMode;
+                  AME_REMOTE_CONTROL = lib.boolToString profileConfig.remoteControl;
+                  # The image is read-only, so Claude Code upgrades by rebuild (ADR-0002).
+                  DISABLE_AUTOUPDATER = "1";
+                  HOME = "/home/${id.login}";
+                };
+                ports = [
+                  {
+                    name = "ssh";
+                    containerPort = 22;
+                  }
+                ];
+                volumeMounts = [
+                  {
+                    name = "home";
+                    mountPath = "/home/${id.login}";
+                  }
+                ];
+              }
+            ];
+          };
+          volumeClaimTemplates = [
+            {
+              metadata.name = "home";
+              spec = {
+                storageClassName = "local-path";
+                accessModes = [ "ReadWriteOnce" ];
+                resources.requests.storage = homeSize;
+              };
+            }
+          ];
+        };
+      }
+    ]
+    ++ lib.optional profileConfig.oidc {
+      apiVersion = "rbac.authorization.k8s.io/v1";
+      kind = "RoleBinding";
+      metadata = meta // {
+        name = "${name}-admin";
+      };
+      roleRef = {
+        apiGroup = "rbac.authorization.k8s.io";
+        kind = "ClusterRole";
+        name = "admin";
+      };
+      subjects = [
+        {
+          apiGroup = "rbac.authorization.k8s.io";
+          kind = "User";
+          name = "${oidcUsernamePrefix}${id.login}";
+        }
+      ];
+    };
+
+  manifests = lib.concatMap boxManifests (lib.attrValues ids);
+in
+{
+  inherit stacks manifests;
+  profile = profileConfig // {
+    name = profile;
+  };
+  identities = ids;
+  # One file that `kubectl apply -f` takes. JSON is valid YAML, so no converter is needed.
+  bundle = pkgs.writeText "ame-bundle-${profile}.json" (
+    builtins.toJSON {
+      apiVersion = "v1";
+      kind = "List";
+      items = manifests;
+    }
+  );
+}

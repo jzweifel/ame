@@ -1,0 +1,26 @@
+# Fake identities and layers that exercise lib.mkAme. The flake's checks build
+# this stack and test the result. Real data lives in the consumer repo.
+{
+  identities = {
+    user-a = {
+      git = {
+        name = "User A";
+        email = "user-a@example.com";
+      };
+      sshKeys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForTestsOnly user-a" ];
+      layers.teams = [ "ame" ];
+    };
+    user-b = {
+      git = {
+        name = "User B";
+        email = "user-b@example.com";
+      };
+    };
+  };
+
+  layers = {
+    company = ./layers/company.nix;
+    team.ame = ./layers/team/ame.nix;
+    personal.user-a = ./layers/personal/user-a.nix;
+  };
+}
