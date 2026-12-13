@@ -51,7 +51,7 @@ The result has these attributes:
 | Attribute | What it is |
 |---|---|
 | `stacks.<login>` | A store path per identity. `managed/` mirrors `/etc/claude-code` (company, org and team layers), `user/` mirrors `~/.claude` (personal layer), `user-mcp.json` holds personal MCP servers, `etc/` holds `gitconfig` and `ssh/authorized_keys`, and `env/` holds the packages |
-| `bundle` | One JSON `List` for `kubectl apply -f`: per identity a Namespace `u-<login>`, a Service and a StatefulSet `box-<login>` with a home PVC on local-path, and on `homelab` a RoleBinding that makes `oidc:<login>` admin in its namespace |
+| `bundle` | One JSON `List` for `kubectl apply -f`: per identity a Namespace `u-<login>`, a Service and a StatefulSet `box-<login>` with a home PVC on local-path, and on `homelab` a RoleBinding that makes `oidc:<oidcUser>` admin in its namespace (`oidcUser` defaults to the login) |
 | `manifests` | The same objects as a Nix list |
 | `image` | The box image as a Docker archive. It holds every identity's stack, so all boxes run the same image |
 | `imageRef` | `ame-box:<tag>`, the name the StatefulSets use. The tag is a hash of the image's inputs, so a change to any stack rolls the boxes |
