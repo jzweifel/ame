@@ -62,7 +62,9 @@ pkgs.testers.runNixOSTest {
         )
         machine.wait_until_succeeds(f"{ssh} true", timeout=60)
 
-    ssh = "ssh -p 2222 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/root/known user-a@localhost"
+    ssh_args = "-p 2222 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/root/known user-a@localhost"
+    # ssh makes its stdin, the driver's console, non-blocking, which can drop a command's output and hang the test.
+    ssh = f"ssh -n {ssh_args}"
     start()
 
     with subtest("the session runs as the identity, with the stack's packages and gitconfig"):
@@ -83,7 +85,7 @@ pkgs.testers.runNixOSTest {
         machine.fail(f"{ssh} tmux list-windows -t main | grep remote-control")
 
     with subtest("a commit in a Claude Code session gets the run trailers"):
-        machine.succeed(f"{ssh} bash -s < ${runTrailers}")
+        machine.succeed(f"ssh {ssh_args} bash -s < ${runTrailers}")
 
     with subtest("sshd offers only ML-KEM key exchange"):
         machine.fail(f"{ssh} -o KexAlgorithms=curve25519-sha256 true")
