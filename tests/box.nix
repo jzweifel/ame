@@ -54,11 +54,12 @@ pkgs.testers.runNixOSTest {
       "docker volume create home",
     )
 
-    def start():
+    # extra comes after the bundle's env, so it overrides it: docker keeps the last -e for a name.
+    def start(extra=""):
         env = machine.succeed("jq -r -f ${dockerEnv} ${ame.bundle}").split()
         machine.succeed(
             "docker run -d --name box -p 2222:22 -v home:/home/user-a "
-            + " ".join(env) + " ${ame.imageRef}"
+            + " ".join(env) + f" {extra} ${ame.imageRef}"
         )
         machine.wait_until_succeeds(f"{ssh} true", timeout=60)
 
@@ -98,5 +99,14 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"{ssh} grep -q kept notes.txt")
         machine.succeed(f"{ssh} \"jq -e '.kept and .mcpServers.notes' .claude.json\"")
         machine.succeed("ssh-keygen -F '[localhost]:2222' -f /root/known")
+
+    # Remote Control can't sign in here, so check where it runs: a home directory's trust is never saved.
+    with subtest("Remote Control runs in ~/work, owned by the identity"):
+        machine.succeed("docker rm -f box")
+        start("-e AME_REMOTE_CONTROL=true")
+        machine.wait_until_succeeds(f"{ssh} tmux list-windows -t main | grep remote-control", timeout=30)
+        path = machine.succeed(f"{ssh} \"tmux display -p -t main:remote-control '#{{pane_current_path}}'\"").strip()
+        assert path == "/home/user-a/work", path
+        assert machine.succeed(f"{ssh} stat -c %U work").strip() == "user-a"
   '';
 }

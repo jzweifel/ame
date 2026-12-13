@@ -128,7 +128,10 @@ let
 
       as_user tmux new-session -d -s main -c "$home"
       if [[ ''${AME_REMOTE_CONTROL:-false} == true ]]; then
-        as_user tmux new-window -d -t main -n remote-control -c "$home" ${lib.getExe remoteControl}
+        # Not $home: Claude Code never saves trust for a home directory, so after every restart
+        # Remote Control would stop at the trust prompt. Trust for ~/work persists on the volume.
+        as_user mkdir -p "$home/work"
+        as_user tmux new-window -d -t main -n remote-control -c "$home/work" ${lib.getExe remoteControl}
       fi
 
       exec "$(command -v sshd)" -D -e -f /etc/ssh/sshd_config
