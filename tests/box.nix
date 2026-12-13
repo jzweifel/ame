@@ -78,7 +78,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("docker rm -f box")
         start()
         machine.succeed(f"{ssh} grep -q kept notes.txt")
-        machine.succeed(f"{ssh} jq -e '.kept and .mcpServers.notes' .claude.json")
-        machine.succeed(f"ssh-keygen -F '[localhost]:2222' -f /root/known")
+        machine.succeed(f"{ssh} \"jq -e '.kept and .mcpServers.notes' .claude.json\"")
+        machine.succeed("ssh-keygen -F '[localhost]:2222' -f /root/known")
   '';
 }
