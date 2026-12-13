@@ -56,7 +56,7 @@ The result has these attributes:
 | `image` | The box image as a Docker archive. It holds every identity's stack, so all boxes run the same image |
 | `imageRef` | `ame-box:<tag>`, the name the StatefulSets use. The tag is a hash of the image's inputs, so a change to any stack rolls the boxes |
 
-| Profile | OIDC RoleBinding | Remote Control | Tailscale Service annotation |
+| Profile | OIDC RoleBinding | Remote Control | Tailscale sidecar |
 |---|---|---|---|
 | `homelab` | Yes | On | Yes |
 | `staging` | No | Off | Yes |
@@ -73,6 +73,8 @@ There is no registry: the deploy step loads `image` into the node, and the State
 5. It starts a tmux session `main` as the identity. If Remote Control is on, a `remote-control` window runs `claude remote-control --spawn worktree --name box-<login>` in `~/work` and restarts it when it exits. Claude Code never saves trust for a home directory, so Remote Control runs in `~/work`. Answer its trust prompt one time for each box, and the answer stays on the home volume. Worktree mode needs a git repository, so if `~/work` has no commit yet, the entrypoint runs `git init` there and makes one empty commit. Files already in `~/work` stay as they are.
 6. It runs sshd, which offers only ML-KEM key exchange and takes keys only from the stack's `authorized_keys`. Sessions get the stack's packages on `PATH`, the stack's gitconfig and the pod's `AME_*` variables.
 
+On `homelab` and `staging`, a second container `tailscale` puts the box on the tailnet as `box-<login>`. It runs Tailscale in userspace mode, which hands inbound connections to sshd over the pod's loopback. It logs in one time with the key `authkey` from the Secret `tailscale-auth` in the box's namespace, and waits until that Secret exists. The node key stays on the pod's `tailscale-state` volume. The box container mounts neither. Pass `tailscaleLoginServer` to `lib.mkAme` for a control server other than Tailscale's own, such as headscale.
+
 Company, org and team MCP servers must be remote (`http` or `sse`), because Claude Code's `managedMcpServers` takes only remote servers. A personal layer can add any server.
 
 ## Deploy with `lib.mkDeploy`
@@ -86,7 +88,7 @@ apps.aarch64-darwin.deploy = {
     pkgs = nixpkgs.legacyPackages.aarch64-darwin;
     ame = myAme; # the lib.mkAme result
     # Each file decrypts to Kubernetes manifests, usually Secrets.
-    secrets = [ ./secrets/ame/tailscale-operator.yaml ];
+    secrets = [ ./secrets/ame/tailscale-auth.yaml ];
     # So `nix run .#deploy` needs no flags.
     defaultFlags = [ "--load" "k3s" "--ssh" "admin@ame0" ];
   });

@@ -8,6 +8,7 @@ let
       example
       // {
         inherit pkgs profile;
+        tailscaleLoginServer = "https://hs.example.com";
       }
     );
   homelab = ame "homelab";
@@ -110,12 +111,17 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         check $bundle '[.items[] | select(.kind == "Namespace") | .metadata.name] | sort == ["u-user-a","u-user-b"]'
         check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-a") | .subjects[0].name == "oidc:user-a"'
         check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-b") | .subjects[0].name == "oidc:bee"'
-        check $bundle '.items[] | select(.kind == "Service" and .metadata.name == "box-user-a") | .metadata.annotations["tailscale.com/expose"] == "true"'
+        # The Tailscale sidecar, with the auth key and node key out of the box container.
+        sidecar='.items[] | select(.kind == "StatefulSet" and .metadata.name == "box-user-a") | .spec.template.spec.containers[1]'
+        check $bundle "$sidecar | .name == \"tailscale\" and .command == [\"/bin/ame-tailscale\"]"
+        check $bundle "$sidecar | .env | from_entries | .AME_LOGIN == \"user-a\" and .AME_TAILSCALE_LOGIN_SERVER == \"https://hs.example.com\""
+        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].volumeMounts | map(.name) == ["home"]'
+        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.volumeClaimTemplates | map(.metadata.name) == ["home", "tailscale-state"]'
         check $bundle ".items[] | select(.kind == \"StatefulSet\" and .metadata.name == \"box-user-a\") | .spec.template.spec.containers[0].env | from_entries | .AME_STACK == \"$a\" and .AME_REMOTE_CONTROL == \"true\""
         check $bundle "[.items[] | select(.kind == \"StatefulSet\") | .spec.template.spec.containers[0].image] == [\"$imageRef\", \"$imageRef\"]"
         check $staging '[.items[] | select(.kind == "RoleBinding")] | length == 0'
         check $staging '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_REMOTE_CONTROL == "false"'
-        check $demo '[.items[] | select(.kind == "Service") | .metadata.annotations] | all(. == null)'
+        check $demo '.items[] | select(.kind == "StatefulSet") | (.spec.template.spec.containers | length) == 1 and (.spec.volumeClaimTemplates | length) == 1'
 
         touch $out
       '';

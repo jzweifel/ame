@@ -21,7 +21,7 @@ Scope: one NixOS VM (ame0) running k3s with a box per identity (user-a, user-b),
 
 **Layer** (`layers/{company,org/<org>,team/<team>,personal/<login>}.nix`), harness-neutral options: `packages`, `skills`, `mcpServers`, `permissions`, `instructions`, `allowedModels`, `git`. Merged by the Nix module system; upper layers use `lib.mkForce` where a lower one must not win.
 
-**Per-identity Kubernetes objects:** Namespace `u-<login>`, StatefulSet (one replica), PVC on local-path for `/home/<login>`, Service annotated `tailscale.com/expose` for sshd, RoleBinding giving the OIDC user admin in its namespace only.
+**Per-identity Kubernetes objects:** Namespace `u-<login>`, StatefulSet (one replica), PVC on local-path for `/home/<login>`, a Tailscale sidecar that exposes sshd as `box-<login>` (ADR-0020 amendment: the operator waits for headscale 0.30), RoleBinding giving the OIDC user admin in its namespace only.
 
 **Run trailers** on commits: `Co-Authored-By: <model>`, `AME-Run: <claude-session-id>`, `AME-Stack: <hash>`.
 
@@ -58,7 +58,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   participant J as Owner (laptop)
-  participant T as Tailscale operator
+  participant T as Tailscale sidecar
   participant B as box-user-a
   J->>T: ssh box-user-a
   T->>B: proxy to sshd (ML-KEM KEX)

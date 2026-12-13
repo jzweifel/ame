@@ -19,6 +19,47 @@ let
     '';
   };
 
+  # The pod's Tailscale sidecar. In userspace mode tailscaled hands inbound tailnet
+  # connections to the pod's loopback, so the box's sshd answers on the tailnet name.
+  # It runs in its own container, so the box never sees the auth key or the node key.
+  tailscaleSidecar = pkgs.writeShellApplication {
+    name = "ame-tailscale";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.tailscale
+    ];
+    text = ''
+      login=''${AME_LOGIN:?}
+      key=''${AME_TAILSCALE_AUTH_KEY_FILE:?}
+      state=''${AME_TAILSCALE_STATE_DIR:?}
+      socket=/run/tailscale/tailscaled.sock
+      mkdir -p /run/tailscale
+
+      # The key is only needed for the first login. Later starts log in with the node key in $state.
+      if [[ ! -s $state/tailscaled.state ]]; then
+        until [[ -s $key ]]; do
+          echo "ame: waiting for a Tailscale auth key in $key"
+          sleep 30
+        done
+      fi
+
+      tailscaled --tun=userspace-networking --statedir="$state" --socket="$socket" &
+      until [[ -S $socket ]]; do sleep 1; done
+
+      up=(--hostname="box-$login" --accept-dns=false)
+      if [[ -n ''${AME_TAILSCALE_LOGIN_SERVER:-} ]]; then
+        up+=(--login-server="$AME_TAILSCALE_LOGIN_SERVER")
+      fi
+      # Ignored when the node is already logged in.
+      if [[ -s $key ]]; then
+        up+=(--auth-key="file:$key")
+      fi
+      tailscale --socket="$socket" up "''${up[@]}"
+      # The pod restarts the container when tailscaled exits.
+      wait
+    '';
+  };
+
   entrypoint = pkgs.writeShellApplication {
     name = "ame-entrypoint";
     runtimeInputs = with pkgs; [
@@ -163,14 +204,18 @@ pkgs.dockerTools.buildLayeredImage {
     gh
     jq
     claude-code
+    # The sidecar runs /bin/ame-tailscale.
+    tailscaleSidecar
     dockerTools.binSh
     dockerTools.usrBinEnv
     dockerTools.caCertificates
     # The stacks, so every AME_STACK path the bundle names is in the image.
-    (linkFarm "ame-stacks" (lib.mapAttrsToList (login: stack: {
-      name = "ame/stacks/${login}";
-      path = stack;
-    }) stacks))
+    (linkFarm "ame-stacks" (
+      lib.mapAttrsToList (login: stack: {
+        name = "ame/stacks/${login}";
+        path = stack;
+      }) stacks
+    ))
   ];
   extraCommands = ''
     mkdir -p tmp home etc
