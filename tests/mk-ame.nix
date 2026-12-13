@@ -43,7 +43,10 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
   mk-ame =
     pkgs.runCommand "check-mk-ame"
       {
-        nativeBuildInputs = [ pkgs.jq ];
+        nativeBuildInputs = with pkgs; [
+          git
+          jq
+        ];
         a = homelab.stacks.user-a;
         b = homelab.stacks.user-b;
         inherit (homelab) bundle imageRef;
@@ -64,7 +67,8 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         test -f $a/managed/.claude/skills/hello/SKILL.md
         grep -q "company engineering handbook" $a/managed/CLAUDE.md
         grep -q "repo's CLAUDE.md" $a/managed/CLAUDE.md
-        ! grep -q "short answers" $a/managed/CLAUDE.md
+        # A bare "! cmd" does not stop a set -e script, so negate inside a subshell.
+        (! grep -q "short answers" $a/managed/CLAUDE.md)
         grep -q "short answers" $a/user/CLAUDE.md
 
         # Packages from every layer, and mkForce in an upper layer beats the personal layer.
@@ -73,6 +77,28 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         grep -q "rebase = true" $a/etc/gitconfig
         grep -q "email = \"user-a@example.com\"" $a/etc/gitconfig
         grep -q "ssh-ed25519" $a/etc/ssh/authorized_keys
+
+        # Run trailers: the SessionStart hook exports the run, and the stack's gitconfig adds the trailers.
+        export HOME=$TMPDIR GIT_CONFIG_SYSTEM=$a/etc/gitconfig GIT_CONFIG_GLOBAL=/dev/null AME_STACK_HASH=stack-1
+        hook=$(jq -r '.hooks.SessionStart[0].hooks[0].command' $a/managed/managed-settings.json)
+        git init -q repo
+        git -C repo commit -q --allow-empty -m "by hand"
+        (! git -C repo log -1 --format=%B | grep -q AME-Run)
+        echo '{"session_id":"run-1","model":"model-1"}' | CLAUDE_ENV_FILE=$TMPDIR/claude-env $hook
+        (
+          . $TMPDIR/claude-env
+          git -C repo commit -q --allow-empty -m "by an agent"
+          git -C repo commit -q --allow-empty -m "co-authored" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
+          git -C repo commit -q --allow-empty --amend --no-edit
+        )
+        agent=$(git -C repo log -1 --skip=1 --format=%B)
+        grep -qx "AME-Run: run-1" <<< "$agent"
+        grep -qx "AME-Stack: stack-1" <<< "$agent"
+        grep -qx "Co-Authored-By: model-1 <noreply@anthropic.com>" <<< "$agent"
+        # An existing model co-author stays the only one, and an amend adds no duplicates.
+        amended=$(git -C repo log -1 --format=%B)
+        test "$(grep -c -i "^co-authored-by:" <<< "$amended")" = 1
+        test "$(grep -c "^AME-Run: run-1$" <<< "$amended")" = 1
 
         # user-b has no team or personal layer, so it gets only the company layer.
         test ! -e $b/env/bin/jq
