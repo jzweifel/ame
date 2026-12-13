@@ -128,7 +128,16 @@ let
 
       as_user tmux new-session -d -s main -c "$home"
       if [[ ''${AME_REMOTE_CONTROL:-false} == true ]]; then
-        as_user tmux new-window -d -t main -n remote-control -c "$home" ${lib.getExe remoteControl}
+        # Not $home: Claude Code never saves trust for a home directory, so after every restart
+        # Remote Control would stop at the trust prompt. Trust for ~/work persists on the volume.
+        work=$home/work
+        as_user mkdir -p "$work"
+        # --spawn worktree branches each session off a commit, so ~/work must be a repo with one.
+        # git init and an empty commit leave any files already there untouched.
+        [[ -e $work/.git ]] || as_user git init -q "$work"
+        as_user git -C "$work" rev-parse -q --verify HEAD > /dev/null ||
+          as_user git -C "$work" commit -q --allow-empty -m "Start the box's work repo"
+        as_user tmux new-window -d -t main -n remote-control -c "$work" ${lib.getExe remoteControl}
       fi
 
       exec "$(command -v sshd)" -D -e -f /etc/ssh/sshd_config

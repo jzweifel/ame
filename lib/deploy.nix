@@ -1,0 +1,154 @@
+# The deploy command for one mkAme result: loads the box image into the cluster's
+# container runtime, applies Secrets decrypted from sops files, applies the bundle,
+# and waits for every box to roll out. It runs on the machine that drives the deploy,
+# so pkgs is that machine's nixpkgs, which may differ from the cluster's.
+{
+  pkgs,
+  # The result of lib.mkAme.
+  ame,
+  # sops files that each decrypt to Kubernetes manifests, usually Secrets. They are
+  # decrypted in memory and piped to kubectl, so plaintext never reaches the store or disk.
+  secrets ? [ ],
+  # Default flags, so a consumer's `nix run .#deploy` needs none, for example
+  # [ "--load" "k3s" "--ssh" "admin@ame0" ]. Flags given on the command line come after these.
+  defaultFlags ? [ ],
+}:
+let
+  inherit (pkgs) lib;
+
+  statefulSets = map (m: "${m.metadata.namespace}/${m.metadata.name}") (
+    lib.filter (m: m.kind == "StatefulSet") ame.manifests
+  );
+
+  # containerd names an image without a registry docker.io/library/<name>.
+  containerdRef = "docker.io/library/${ame.imageRef}";
+in
+pkgs.writeShellApplication {
+  name = "ame-deploy";
+  runtimeInputs = with pkgs; [
+    coreutils
+    gnugrep
+    gzip
+    kubectl
+    openssh
+    sops
+  ];
+  text = ''
+    usage() {
+      cat <<EOF
+    Usage: ame-deploy [options]
+
+    Deploys the ${ame.profile.name} bundle (image ${ame.imageRef}).
+
+    Image:
+      --load k3s        Import the image with 'k3s ctr images import' on the k3s node.
+                        The node is this machine, or the --ssh host.
+      --load nerdctl    Load the image with 'nerdctl --namespace k8s.io load', as on Rancher Desktop.
+      --load docker     Load the image with 'docker load'.
+      --load none       Skip the image, for a node that already has it.
+      --ssh USER@HOST   The k3s node for --load k3s. It needs sudo without a password.
+
+    Cluster:
+      --context CTX     The kubectl context. Without it, --load k3s runs 'k3s kubectl' on
+                        the node, and the other modes use the current context.
+
+    Other:
+      --dry-run         Check that the cluster is reachable and that it knows every kind in
+                        the bundle. Loads no image and changes nothing.
+      --no-wait         Don't wait for the boxes to roll out.
+      --timeout DUR     How long to wait for each box (default 5m).
+      -h, --help        Show this help.
+    EOF
+    }
+
+    load="" ssh_host="" context="" dry_run=false wait=true timeout=5m
+    set -- ${lib.escapeShellArgs defaultFlags} "$@"
+    while (($#)); do
+      case $1 in
+        --load) load=''${2:?--load needs a mode}; shift 2 ;;
+        --ssh) ssh_host=''${2:?--ssh needs USER@HOST}; shift 2 ;;
+        --context) context=''${2:?--context needs a name}; shift 2 ;;
+        --dry-run) dry_run=true; shift ;;
+        --no-wait) wait=false; shift ;;
+        --timeout) timeout=''${2:?--timeout needs a duration}; shift 2 ;;
+        -h | --help) usage; exit 0 ;;
+        *) echo "ame-deploy: unknown option $1" >&2; usage >&2; exit 2 ;;
+      esac
+    done
+
+    case $load in
+      k3s | nerdctl | docker | none) ;;
+      "") echo "ame-deploy: choose an image target with --load" >&2; exit 2 ;;
+      *) echo "ame-deploy: unknown --load mode $load" >&2; exit 2 ;;
+    esac
+    if [[ -n $ssh_host && $load != k3s ]]; then
+      echo "ame-deploy: --ssh only works with --load k3s" >&2
+      exit 2
+    fi
+
+    # Runs k3s on the node as root. -n keeps sudo from waiting on a password prompt.
+    on_node() {
+      if [[ -n $ssh_host ]]; then
+        ssh -o BatchMode=yes "$ssh_host" sudo -n k3s "$@"
+      elif ((EUID == 0)); then
+        k3s "$@"
+      else
+        sudo -n k3s "$@"
+      fi
+    }
+
+    kube() {
+      if [[ -n $context ]]; then
+        kubectl --context "$context" "$@"
+      elif [[ $load == k3s ]]; then
+        on_node kubectl "$@"
+      else
+        kubectl "$@"
+      fi
+    }
+
+    # The archive is gzipped, and ctr import only takes a plain tar, so every loader gets one.
+    image() { gzip -dc ${ame.image}; }
+
+    if $dry_run; then
+      echo "ame-deploy: dry run, skipping the image"
+    else
+      case $load in
+        k3s)
+          # Not grep -q: it exits on the first match, and under pipefail ctr's SIGPIPE would fail the test.
+          if on_node ctr images ls -q < /dev/null | grep -xF ${lib.escapeShellArg containerdRef} > /dev/null; then
+            echo "ame-deploy: the node already has ${ame.imageRef}"
+          else
+            echo "ame-deploy: importing ${ame.imageRef} into k3s"
+            image | on_node ctr images import -
+          fi
+          ;;
+        nerdctl) echo "ame-deploy: loading ${ame.imageRef} with nerdctl"; image | nerdctl --namespace k8s.io load ;;
+        docker) echo "ame-deploy: loading ${ame.imageRef} with docker"; image | docker load ;;
+        none) ;;
+      esac
+    fi
+
+    apply=(apply -f -)
+    if $dry_run; then
+      # A server-side dry run would reject a first deploy, because the namespaces don't exist yet.
+      apply+=(--dry-run=client)
+      kube version < /dev/null
+    fi
+
+    ${lib.concatMapStrings (f: ''
+      echo "ame-deploy: applying ${baseNameOf f}"
+      sops --decrypt ${lib.escapeShellArg "${f}"} | kube "''${apply[@]}"
+    '') secrets}
+
+    echo "ame-deploy: applying the ${ame.profile.name} bundle"
+    kube "''${apply[@]}" < ${ame.bundle}
+
+    if $dry_run || ! $wait; then
+      exit 0
+    fi
+    for sts in ${lib.escapeShellArgs statefulSets}; do
+      kube rollout status statefulset "''${sts#*/}" --namespace "''${sts%%/*}" --timeout "$timeout" < /dev/null
+    done
+  '';
+}

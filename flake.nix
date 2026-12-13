@@ -15,7 +15,11 @@
         };
     in
     {
-      lib.mkAme = import ./lib/mk-ame.nix { inherit (nixpkgs) lib; };
+      lib = {
+        mkAme = import ./lib/mk-ame.nix { inherit (nixpkgs) lib; };
+        # The deploy command for a mkAme result. A consumer exposes it as its apps.deploy.
+        mkDeploy = import ./lib/deploy.nix;
+      };
 
       nixosModules = {
         ame-host = ./modules/ame-host.nix;
@@ -40,7 +44,11 @@
             inherit (self.lib) mkAme;
           };
         in
-        import ./tests/mk-ame.nix args // { box = import ./tests/box.nix args; }
+        import ./tests/mk-ame.nix args
+        // {
+          box = import ./tests/box.nix args;
+          deploy = import ./tests/deploy.nix (args // { inherit (self.lib) mkDeploy; });
+        }
       );
     };
 }
