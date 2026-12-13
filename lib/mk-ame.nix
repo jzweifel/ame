@@ -224,12 +224,18 @@ let
           };
           volumeClaimTemplates = [
             {
+              # The API server fills in apiVersion, kind, volumeMode and status. kubectl apply replaces
+              # this list whole, so without them every apply reports the box as configured.
+              apiVersion = "v1";
+              kind = "PersistentVolumeClaim";
               metadata.name = "home";
               spec = {
                 storageClassName = "local-path";
                 accessModes = [ "ReadWriteOnce" ];
                 resources.requests.storage = homeSize;
+                volumeMode = "Filesystem";
               };
+              status.phase = "Pending";
             }
           ];
         };

@@ -12,11 +12,13 @@ Design records are in [docs/](docs/README.md).
 | `nixosConfigurations.example-host` | A minimal host that uses `ame-host`, so `nix flake check` evaluates the module |
 | `lib.mkAme` | The layer engine: merges each identity's layers, renders them for Claude Code, and builds the Kubernetes manifest bundle |
 | `checks.<system>.mk-ame` | Builds `lib.mkAme` on the fake stack in `examples/stack` and tests the result |
+| `lib.mkDeploy` | The deploy command for a `lib.mkAme` result: loads the box image, applies Secrets from sops files and the bundle, and waits for the boxes |
 | `checks.<system>.box` | A NixOS VM test that runs a box from the fake stack in Docker and checks it over SSH |
+| `checks.<system>.deploy` | A NixOS VM test that deploys the fake stack to a single-node k3s and checks that both boxes come up |
 
 The checks exist only for `x86_64-linux` and `aarch64-linux`, because the box image is Linux only. On a Mac, run them through a Linux remote builder.
 
-`apps.deploy` and `examples/demo` come in later M0 steps.
+`examples/demo` comes in a later M0 step.
 
 ## Build a stack with `lib.mkAme`
 
@@ -72,6 +74,39 @@ There is no registry: the deploy step loads `image` into the node, and the State
 6. It runs sshd, which offers only ML-KEM key exchange and takes keys only from the stack's `authorized_keys`. Sessions get the stack's packages on `PATH`, the stack's gitconfig and the pod's `AME_*` variables.
 
 Company, org and team MCP servers must be remote (`http` or `sse`), because Claude Code's `managedMcpServers` takes only remote servers. A personal layer can add any server.
+
+## Deploy with `lib.mkDeploy`
+
+`lib.mkDeploy` builds a command that puts a `lib.mkAme` result on a cluster. Build it with the nixpkgs of the machine that runs the deploy, which can differ from the cluster's: a Mac deploys an `x86_64-linux` stack through its Linux builder.
+
+```nix
+apps.aarch64-darwin.deploy = {
+  type = "app";
+  program = nixpkgs.lib.getExe (ame.lib.mkDeploy {
+    pkgs = nixpkgs.legacyPackages.aarch64-darwin;
+    ame = myAme; # the lib.mkAme result
+    # Each file decrypts to Kubernetes manifests, usually Secrets.
+    secrets = [ ./secrets/ame/tailscale-operator.yaml ];
+    # So `nix run .#deploy` needs no flags.
+    defaultFlags = [ "--load" "k3s" "--ssh" "admin@ame0" ];
+  });
+};
+```
+
+The command runs these steps:
+
+1. It loads the box image into the cluster's container runtime, unless the node has it already. `--load k3s` runs `k3s ctr images import` on the node, which is the local machine or the `--ssh` host, and needs sudo without a password there. `--load nerdctl` fits Rancher Desktop, and `--load docker` fits a Docker runtime.
+2. It decrypts each sops file in memory and pipes it to `kubectl apply`, so plaintext never reaches the store or disk.
+3. It applies the bundle.
+4. It waits for each box's StatefulSet to roll out.
+
+With `--context <ctx>` it runs `kubectl` locally against that context. Without it, `--load k3s` runs `k3s kubectl` on the node, and the other modes use the current context. `--dry-run` checks that the cluster answers and knows every kind in the bundle, and changes nothing. `--help` lists every flag.
+
+On Rancher Desktop:
+
+```bash
+nix run .#deploy -- --load nerdctl --context rancher-desktop
+```
 
 ## Use it from a consumer repo
 
