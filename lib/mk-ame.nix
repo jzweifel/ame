@@ -256,7 +256,7 @@ let
         {
           apiGroup = "rbac.authorization.k8s.io";
           kind = "User";
-          name = "${oidcUsernamePrefix}${id.login}";
+          name = "${oidcUsernamePrefix}${id.oidcUser}";
         }
       ];
     };

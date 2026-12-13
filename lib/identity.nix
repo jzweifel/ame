@@ -1,5 +1,10 @@
 # The identity schema. One submodule per GitHub login.
-{ lib, name, ... }:
+{
+  config,
+  lib,
+  name,
+  ...
+}:
 let
   inherit (lib) mkOption types;
 in
@@ -10,6 +15,13 @@ in
       type = types.strMatching "[a-z0-9]([-a-z0-9]*[a-z0-9])?";
       default = name;
       description = "GitHub login, in lower case. Names the namespace `u-<login>` and the service `box-<login>`.";
+    };
+
+    oidcUser = mkOption {
+      type = types.str;
+      default = config.login;
+      defaultText = lib.literalExpression "login";
+      description = "User name in the OIDC provider's username claim, when it differs from the GitHub login. Its RoleBinding names `<oidcUsernamePrefix><oidcUser>`.";
     };
 
     git = {

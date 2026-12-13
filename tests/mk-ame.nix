@@ -109,6 +109,7 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         check $bundle '.kind == "List" and (.items | length) == 8'
         check $bundle '[.items[] | select(.kind == "Namespace") | .metadata.name] | sort == ["u-user-a","u-user-b"]'
         check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-a") | .subjects[0].name == "oidc:user-a"'
+        check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-b") | .subjects[0].name == "oidc:bee"'
         check $bundle '.items[] | select(.kind == "Service" and .metadata.name == "box-user-a") | .metadata.annotations["tailscale.com/expose"] == "true"'
         check $bundle ".items[] | select(.kind == \"StatefulSet\" and .metadata.name == \"box-user-a\") | .spec.template.spec.containers[0].env | from_entries | .AME_STACK == \"$a\" and .AME_REMOTE_CONTROL == \"true\""
         check $bundle "[.items[] | select(.kind == \"StatefulSet\") | .spec.template.spec.containers[0].image] == [\"$imageRef\", \"$imageRef\"]"

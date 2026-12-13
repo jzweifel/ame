@@ -11,6 +11,8 @@
       layers.teams = [ "ame" ];
     };
     user-b = {
+      # The OIDC provider knows user-b by another name.
+      oidcUser = "bee";
       git = {
         name = "User B";
         email = "user-b@example.com";
