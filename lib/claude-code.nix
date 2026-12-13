@@ -53,10 +53,24 @@ in
 {
   upper,
   personal,
+  # Command that exports the session id and model for the run trailers.
+  sessionStartHook,
 }:
 [
   (json "managed/managed-settings.json" (
     settings upper
+    // {
+      hooks.SessionStart = [
+        {
+          hooks = [
+            {
+              type = "command";
+              command = sessionStartHook;
+            }
+          ];
+        }
+      ];
+    }
     // lib.optionalAttrs (upper.mcpServers != { }) {
       managedMcpServers = checkRemote upper.mcpServers;
     }

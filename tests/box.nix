@@ -16,6 +16,19 @@ let
       };
     }
   );
+  # Runs in the box over SSH: the SessionStart hook as Claude Code would call it, then a commit.
+  runTrailers = pkgs.writeText "run-trailers.sh" ''
+    set -euo pipefail
+    cd "$(mktemp -d)"
+    hook=$(jq -r '.hooks.SessionStart[0].hooks[0].command' /etc/claude-code/managed-settings.json)
+    echo '{"session_id":"run-1","model":"model-1"}' | CLAUDE_ENV_FILE=$PWD/env "$hook"
+    . ./env
+    git init -q repo
+    git -C repo commit -q --allow-empty -m test
+    msg=$(git -C repo log -1 --format=%B)
+    grep -qx "AME-Run: run-1" <<< "$msg"
+    grep -qx "AME-Stack: ''${AME_STACK_HASH:?}" <<< "$msg"
+  '';
   dockerEnv = pkgs.writeText "docker-env.jq" ''
     .items[]
     | select(.kind == "StatefulSet" and .metadata.name == "box-user-a")
@@ -68,6 +81,9 @@ pkgs.testers.runNixOSTest {
     with subtest("tmux is ready, and Remote Control is off on staging"):
         machine.succeed(f"{ssh} tmux has-session -t main")
         machine.fail(f"{ssh} tmux list-windows -t main | grep remote-control")
+
+    with subtest("a commit in a Claude Code session gets the run trailers"):
+        machine.succeed(f"{ssh} bash -s < ${runTrailers}")
 
     with subtest("sshd offers only ML-KEM key exchange"):
         machine.fail(f"{ssh} -o KexAlgorithms=curve25519-sha256 true")

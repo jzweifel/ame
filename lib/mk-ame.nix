@@ -68,6 +68,8 @@ let
       modules = [ ./layer.nix ] ++ modules;
     }).config;
 
+  runTrailers = import ./run-trailers.nix { inherit pkgs; };
+
   mkStack =
     id:
     let
@@ -82,6 +84,7 @@ let
         renderClaudeCode {
           upper = evalLayers upperModules;
           personal = evalLayers personalModules;
+          sessionStartHook = lib.getExe runTrailers.sessionStart;
         }
         ++ [
           {
@@ -90,6 +93,11 @@ let
               lib.recursiveUpdate merged.git {
                 user = {
                   inherit (id.git) name email;
+                };
+                # A config hook runs alongside each repository's own hooks.
+                hook.ame-run-trailers = {
+                  event = "prepare-commit-msg";
+                  command = lib.getExe runTrailers.prepareCommitMsg;
                 };
               }
             );
