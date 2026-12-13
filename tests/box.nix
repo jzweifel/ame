@@ -1,0 +1,84 @@
+# Runs user-a's box from the fake stack in Docker, with the environment that the
+# bundle gives its StatefulSet, and checks it over SSH. Needs a Linux builder with KVM.
+{ pkgs, mkAme }:
+let
+  keys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
+  example = import ../examples/stack;
+  ame = mkAme (
+    example
+    // {
+      inherit pkgs;
+      profile = "staging";
+      identities = example.identities // {
+        user-a = example.identities.user-a // {
+          sshKeys = [ keys.snakeOilEd25519PublicKey ];
+        };
+      };
+    }
+  );
+  dockerEnv = pkgs.writeText "docker-env.jq" ''
+    .items[]
+    | select(.kind == "StatefulSet" and .metadata.name == "box-user-a")
+    | .spec.template.spec.containers[0].env[]
+    | "-e \(.name)=\(.value)"
+  '';
+in
+pkgs.testers.runNixOSTest {
+  name = "ame-box";
+  nodes.machine = {
+    virtualisation = {
+      docker.enable = true;
+      diskSize = 8192;
+      memorySize = 2048;
+    };
+    environment.systemPackages = [ pkgs.jq ];
+  };
+  testScript = ''
+    machine.wait_for_unit("docker.service")
+    machine.succeed("docker load < ${ame.image}")
+    machine.succeed(
+      "install -Dm600 ${keys.snakeOilEd25519PrivateKey} /root/.ssh/id_ed25519",
+      "docker volume create home",
+    )
+
+    def start():
+        env = machine.succeed("jq -r -f ${dockerEnv} ${ame.bundle}").split()
+        machine.succeed(
+            "docker run -d --name box -p 2222:22 -v home:/home/user-a "
+            + " ".join(env) + " ${ame.imageRef}"
+        )
+        machine.wait_until_succeeds(f"{ssh} true", timeout=60)
+
+    ssh = "ssh -p 2222 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/root/known user-a@localhost"
+    start()
+
+    with subtest("the session runs as the identity, with the stack's packages and gitconfig"):
+        assert machine.succeed(f"{ssh} whoami").strip() == "user-a"
+        machine.succeed(f"{ssh} command -v jq rg claude gh tmux")
+        assert machine.succeed(f"{ssh} git config user.email").strip() == "user-a@example.com"
+        assert machine.succeed(f"{ssh} 'echo $AME_PROFILE'").strip() == "staging"
+        machine.succeed(f"{ssh} claude --version")
+
+    with subtest("Claude Code sees the managed and user scopes"):
+        machine.succeed(f"{ssh} test -f /etc/claude-code/managed-settings.json")
+        machine.succeed(f"{ssh} test -f /etc/claude-code/.claude/skills/hello/SKILL.md")
+        machine.succeed(f"{ssh} grep -q 'short answers' .claude/CLAUDE.md")
+        machine.succeed(f"{ssh} jq -e '.mcpServers.notes' .claude.json")
+
+    with subtest("tmux is ready, and Remote Control is off on staging"):
+        machine.succeed(f"{ssh} tmux has-session -t main")
+        machine.fail(f"{ssh} tmux list-windows -t main | grep remote-control")
+
+    with subtest("sshd offers only ML-KEM key exchange"):
+        machine.fail(f"{ssh} -o KexAlgorithms=curve25519-sha256 true")
+
+    with subtest("a restart keeps the home volume and the host key"):
+        machine.succeed(f"{ssh} 'echo kept > notes.txt'")
+        machine.succeed(f"{ssh} 'jq \".kept = true\" .claude.json > c && mv c .claude.json'")
+        machine.succeed("docker rm -f box")
+        start()
+        machine.succeed(f"{ssh} grep -q kept notes.txt")
+        machine.succeed(f"{ssh} \"jq -e '.kept and .mcpServers.notes' .claude.json\"")
+        machine.succeed("ssh-keygen -F '[localhost]:2222' -f /root/known")
+  '';
+}

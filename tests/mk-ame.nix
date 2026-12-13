@@ -8,7 +8,6 @@ let
       example
       // {
         inherit pkgs profile;
-        image = "ame-box:test";
       }
     );
   homelab = ame "homelab";
@@ -25,7 +24,6 @@ let
       // {
         inherit pkgs layers;
         profile = "homelab";
-        image = "ame-box:test";
       }
     );
 in
@@ -48,7 +46,7 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         nativeBuildInputs = [ pkgs.jq ];
         a = homelab.stacks.user-a;
         b = homelab.stacks.user-b;
-        inherit (homelab) bundle;
+        inherit (homelab) bundle imageRef;
         staging = staging.bundle;
         demo = demo.bundle;
       }
@@ -87,6 +85,7 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-a") | .subjects[0].name == "oidc:user-a"'
         check $bundle '.items[] | select(.kind == "Service" and .metadata.name == "box-user-a") | .metadata.annotations["tailscale.com/expose"] == "true"'
         check $bundle ".items[] | select(.kind == \"StatefulSet\" and .metadata.name == \"box-user-a\") | .spec.template.spec.containers[0].env | from_entries | .AME_STACK == \"$a\" and .AME_REMOTE_CONTROL == \"true\""
+        check $bundle "[.items[] | select(.kind == \"StatefulSet\") | .spec.template.spec.containers[0].image] == [\"$imageRef\", \"$imageRef\"]"
         check $staging '[.items[] | select(.kind == "RoleBinding")] | length == 0'
         check $staging '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_REMOTE_CONTROL == "false"'
         check $demo '[.items[] | select(.kind == "Service") | .metadata.annotations] | all(. == null)'

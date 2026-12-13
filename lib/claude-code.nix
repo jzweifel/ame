@@ -62,8 +62,8 @@ in
     }
   ))
   (json "user/settings.json" (settings personal))
-  # shortcut: Claude Code reads user MCP servers from ~/.claude.json, which also holds
-  # login state, so the box entrypoint must merge this file in; add that with the entrypoint.
+  # Claude Code reads user MCP servers from ~/.claude.json, which also holds
+  # login state, so the box entrypoint merges this file in.
   (json "user-mcp.json" { mcpServers = personal.mcpServers; })
 ]
 ++ instructions "managed/CLAUDE.md" upper

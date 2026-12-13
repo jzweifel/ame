@@ -6,11 +6,13 @@
   outputs =
     { self, nixpkgs }:
     let
-      forAllSystems = nixpkgs.lib.genAttrs [
-        "x86_64-linux"
-        "aarch64-linux"
-        "aarch64-darwin"
-      ];
+      # The box image carries Claude Code, which has an unfree license.
+      pkgsFor =
+        system:
+        import nixpkgs {
+          inherit system;
+          config.allowUnfreePredicate = p: nixpkgs.lib.getName p == "claude-code";
+        };
     in
     {
       lib.mkAme = import ./lib/mk-ame.nix { inherit (nixpkgs) lib; };
@@ -28,12 +30,17 @@
         ];
       };
 
-      checks = forAllSystems (
+      # The box image is Linux only, so the checks need a Linux system or builder.
+      checks = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
         system:
-        import ./tests/mk-ame.nix {
-          pkgs = nixpkgs.legacyPackages.${system};
-          inherit (self.lib) mkAme;
-        }
+        let
+          pkgs = pkgsFor system;
+          args = {
+            inherit pkgs;
+            inherit (self.lib) mkAme;
+          };
+        in
+        import ./tests/mk-ame.nix args // { box = import ./tests/box.nix args; }
       );
     };
 }
