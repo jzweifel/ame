@@ -25,7 +25,8 @@ let
   };
 in
 {
-  # The nixpkgs to build stacks with. Use the box image's architecture.
+  # The nixpkgs to build stacks and the box image with. Use the cluster's architecture,
+  # and allow the unfree claude-code package.
   pkgs,
   # Identity definitions keyed by GitHub login (see ./identity.nix).
   identities,
@@ -34,8 +35,6 @@ in
   layers,
   # One of the profile names above.
   profile,
-  # The box image the StatefulSets run.
-  image,
   homeSize ? "20Gi",
   # Must match ame.host.oidc.usernamePrefix on the host.
   oidcUsernamePrefix ? "oidc:",
@@ -122,6 +121,10 @@ let
 
   stacks = lib.mapAttrs (_: mkStack) ids;
 
+  image = import ./box-image.nix { inherit pkgs stacks; };
+  # The tag is a hash of the image's inputs, so a new stack rolls the StatefulSets.
+  imageRef = "${image.imageName}:${image.imageTag}";
+
   boxManifests =
     id:
     let
@@ -181,7 +184,9 @@ let
             spec.containers = [
               {
                 name = "box";
-                inherit image;
+                image = imageRef;
+                # No registry: the deploy step loads the image into the node.
+                imagePullPolicy = "IfNotPresent";
                 env = lib.mapAttrsToList lib.nameValuePair {
                   AME_LOGIN = id.login;
                   AME_PROFILE = profile;
@@ -245,7 +250,12 @@ let
   manifests = lib.concatMap boxManifests (lib.attrValues ids);
 in
 {
-  inherit stacks manifests;
+  inherit
+    stacks
+    manifests
+    image
+    imageRef
+    ;
   profile = profileConfig // {
     name = profile;
   };

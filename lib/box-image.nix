@@ -1,0 +1,179 @@
+# The box image: one image per deployment that carries every identity's stack.
+# The StatefulSet picks the stack with AME_STACK, so all boxes share the image.
+# pkgs must allow the unfree claude-code package.
+{ pkgs, stacks }:
+let
+  inherit (pkgs) lib;
+
+  # Keeps Remote Control running. It exits when the network drops for long
+  # or before the user signs in, so retry until the pod stops.
+  remoteControl = pkgs.writeShellApplication {
+    name = "ame-remote-control";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      while true; do
+        claude remote-control --spawn worktree --name "box-$AME_LOGIN" || true
+        echo "ame: remote-control exited, restarting in 10 seconds"
+        sleep 10
+      done
+    '';
+  };
+
+  entrypoint = pkgs.writeShellApplication {
+    name = "ame-entrypoint";
+    runtimeInputs = with pkgs; [
+      coreutils
+      gnugrep
+      jq
+      openssh
+      tmux
+      util-linux
+    ];
+    text = ''
+      login=''${AME_LOGIN:?}
+      stack=''${AME_STACK:?}
+      home=''${HOME:?}
+      if [[ ! -d $stack ]]; then
+        echo "ame: stack $stack is not in this image. Rebuild the image and the bundle together." >&2
+        exit 1
+      fi
+
+      # Each pod holds one identity, so a fixed uid is enough. The root file system is writable.
+      # The shadow entry is "*", not "!": sshd without PAM refuses accounts that start with "!".
+      cat > /etc/passwd <<EOF
+      root:x:0:0:root:/root:/bin/bash
+      sshd:x:74:74:sshd privilege separation:/var/empty:/bin/false
+      $login:x:1000:1000::$home:/bin/bash
+      EOF
+      printf 'root:x:0:\nsshd:x:74:\n%s:x:1000:\n' "$login" > /etc/group
+      printf 'root:!:1::::::\nsshd:!:1::::::\n%s:*:1::::::\n' "$login" > /etc/shadow
+      chmod 600 /etc/shadow
+      chown 1000:1000 "$home"
+
+      # Sessions get the pod's AME_ variables, the stack's packages and its gitconfig.
+      # Nix's git reads its own prefix, not /etc/gitconfig, so GIT_CONFIG_SYSTEM points at the stack.
+      mapfile -t session_env < <(env | grep -E '^(AME_[A-Z_]+|DISABLE_AUTOUPDATER)=')
+      session_env+=(
+        "PATH=$stack/env/bin:/bin"
+        "GIT_CONFIG_SYSTEM=$stack/etc/gitconfig"
+        "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
+        "TERMINFO_DIRS=/share/terminfo"
+        "LANG=C.UTF-8"
+      )
+      as_user() {
+        setpriv --reuid=1000 --regid=1000 --init-groups -- \
+          env -i "HOME=$home" "USER=$login" "SHELL=/bin/bash" "''${session_env[@]}" "$@"
+      }
+
+      # Upper layers: Claude Code reads its managed scope from /etc/claude-code.
+      ln -sfn "$stack/managed" /etc/claude-code
+
+      # Personal layer: refresh the user scope on every start. The layer owns these paths,
+      # so edits made in the box last until the next restart.
+      as_user mkdir -p "$home/.claude"
+      for f in settings.json CLAUDE.md; do
+        if [[ -e $stack/user/$f ]]; then
+          as_user install -m 644 "$stack/user/$f" "$home/.claude/$f"
+        fi
+      done
+      skills=$home/.claude/skills
+      if [[ -d $stack/user/skills ]]; then
+        if [[ -e $skills && ! -L $skills ]]; then
+          echo "ame: $skills is a directory, so the personal layer's skills are not linked" >&2
+        else
+          as_user ln -sfn "$stack/user/skills" "$skills"
+        fi
+      elif [[ -L $skills ]]; then
+        as_user rm "$skills"
+      fi
+      # ~/.claude.json also holds the login, so merge the layer's MCP servers into it.
+      # Servers that the user added by hand stay.
+      cfg=$home/.claude.json
+      # A broken file must not stop the box from starting, so warn and leave it.
+      if [[ -s $cfg ]]; then
+        # shellcheck disable=SC2016 # $m is a jq variable
+        if merged=$(as_user jq --slurpfile m "$stack/user-mcp.json" '.mcpServers = (.mcpServers // {}) + $m[0].mcpServers' "$cfg"); then
+          printf '%s\n' "$merged" | as_user tee "$cfg.ame-new" > /dev/null
+          as_user mv "$cfg.ame-new" "$cfg"
+        else
+          echo "ame: $cfg is not valid JSON, so the personal layer's MCP servers are not added" >&2
+        fi
+      else
+        as_user install -m 600 "$stack/user-mcp.json" "$cfg"
+      fi
+
+      # Host keys live on the home volume, so the box keeps its host identity across restarts.
+      keys=$home/.ame/ssh-host
+      mkdir -p "$keys"
+      chmod 700 "$home/.ame" "$keys"
+      if [[ ! -f $keys/ssh_host_ed25519_key ]]; then
+        ssh-keygen -q -t ed25519 -N "" -f "$keys/ssh_host_ed25519_key"
+      fi
+
+      mkdir -p /etc/ssh /var/empty /run
+      cat > /etc/ssh/sshd_config <<EOF
+      Port 22
+      HostKey $keys/ssh_host_ed25519_key
+      # ML-KEM only: clients without post-quantum key exchange fail closed.
+      KexAlgorithms mlkem768x25519-sha256
+      AuthorizedKeysFile $stack/etc/ssh/authorized_keys
+      AllowUsers $login
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PidFile /run/sshd.pid
+      Subsystem sftp internal-sftp
+      SetEnv ''${session_env[*]}
+      EOF
+
+      as_user tmux new-session -d -s main -c "$home"
+      if [[ ''${AME_REMOTE_CONTROL:-false} == true ]]; then
+        as_user tmux new-window -d -t main -n remote-control -c "$home" ${lib.getExe remoteControl}
+      fi
+
+      exec "$(command -v sshd)" -D -e -f /etc/ssh/sshd_config
+    '';
+  };
+in
+pkgs.dockerTools.buildLayeredImage {
+  name = "ame-box";
+  contents = with pkgs; [
+    bashInteractive
+    coreutils
+    findutils
+    gnugrep
+    gnused
+    gawk
+    less
+    which
+    procps
+    ncurses # terminfo for tmux and claude
+    openssh
+    tmux
+    git
+    gh
+    jq
+    claude-code
+    dockerTools.binSh
+    dockerTools.usrBinEnv
+    dockerTools.caCertificates
+    # The stacks, so every AME_STACK path the bundle names is in the image.
+    (linkFarm "ame-stacks" (lib.mapAttrsToList (login: stack: {
+      name = "ame/stacks/${login}";
+      path = stack;
+    }) stacks))
+  ];
+  extraCommands = ''
+    mkdir -p tmp home etc
+    chmod 1777 tmp
+  '';
+  config = {
+    Entrypoint = [
+      (lib.getExe pkgs.tini)
+      "--"
+      (lib.getExe entrypoint)
+    ];
+    Env = [ "PATH=/bin" ];
+    ExposedPorts."22/tcp" = { };
+  };
+}
