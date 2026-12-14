@@ -87,8 +87,10 @@ apps.aarch64-darwin.deploy = {
   program = nixpkgs.lib.getExe (ame.lib.mkDeploy {
     pkgs = nixpkgs.legacyPackages.aarch64-darwin;
     ame = myAme; # the lib.mkAme result
-    # Each file decrypts to Kubernetes manifests, usually Secrets.
-    secrets = [ ./secrets/ame/tailscale-auth.yaml ];
+    # Prints a new one-time Tailscale auth key. Each new box gets one.
+    tailscaleAuthKeyCommand = "ssh root@hs headscale preauthkeys create --user 2 --expiration 1h -o json | jq -r .key";
+    # Optional. Each file decrypts to Kubernetes manifests, usually Secrets.
+    secrets = [ ./secrets/ame/extra.yaml ];
     # So `nix run .#deploy` needs no flags.
     defaultFlags = [ "--load" "k3s" "--ssh" "admin@ame0" ];
   });
@@ -100,7 +102,8 @@ The command runs these steps:
 1. It loads the box image into the cluster's container runtime, unless the node has it already. `--load k3s` runs `k3s ctr images import` on the node, which is the local machine or the `--ssh` host, and needs sudo without a password there. `--load nerdctl` fits Rancher Desktop, and `--load docker` fits a Docker runtime.
 2. It decrypts each sops file in memory and pipes it to `kubectl apply`, so plaintext never reaches the store or disk.
 3. It applies the bundle.
-4. It waits for each box's StatefulSet to roll out.
+4. If `tailscaleAuthKeyCommand` is set, it runs the command for each box whose namespace has no `tailscale-auth` Secret, and stores the key in that Secret. The command gets the box's login in `AME_LOGIN`. The key never reaches the store or disk. A box keeps its node key, so it needs the Secret only for its first login. To give a box a new key, for example after its `tailscale-state` volume is lost, delete the Secret and deploy again.
+5. It waits for each box's StatefulSet to roll out.
 
 With `--context <ctx>` it runs `kubectl` locally against that context. Without it, `--load k3s` runs `k3s kubectl` on the node, and the other modes use the current context. `--dry-run` checks that the cluster answers and knows every kind in the bundle, and changes nothing. `--help` lists every flag.
 
@@ -109,6 +112,13 @@ On Rancher Desktop:
 ```bash
 nix run .#deploy -- --load nerdctl --context rancher-desktop
 ```
+
+## Add an identity
+
+With `tailscaleAuthKeyCommand` set, a new box needs one entry in `identities` and a deploy. The deploy makes the namespace, the box and its tailnet key. These steps stay outside AME:
+
+1. If the profile uses OIDC, create the user in the OIDC provider. Set `oidcUser` when its user name differs from the GitHub login.
+2. Give the GitHub account access to its repositories, and sign in to `gh` and Claude Code inside the box.
 
 ## Use it from a consumer repo
 

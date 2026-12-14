@@ -34,6 +34,10 @@ let
       "--load"
       "k3s"
     ];
+    tailscaleAuthKeyCommand = ''
+      user=$(headscale users list -o json | jq -r '.[] | select(.name == "boxes") | .id')
+      headscale preauthkeys create --user "$user" --expiration 1h -o json | jq -r .key
+    '';
   };
 in
 pkgs.testers.runNixOSTest {
@@ -97,8 +101,12 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("k3s.service")
     machine.wait_until_succeeds("k3s kubectl get node machine | grep -w Ready", timeout=180)
 
+    machine.wait_for_unit("headscale.service")
+    machine.succeed("headscale users create boxes")
+
     with subtest("deploy imports the image and both boxes roll out"):
-        machine.succeed("ame-deploy --dry-run")
+        out = machine.succeed("ame-deploy --dry-run")
+        assert "would make a Tailscale auth key for box-user-a" in out, out
         machine.succeed("ame-deploy --timeout 10m")
         machine.succeed("k3s ctr images ls -q | grep -xF docker.io/library/${ame.imageRef}")
 
@@ -115,16 +123,11 @@ pkgs.testers.runNixOSTest {
         out = machine.fail(f"echo '{pod}' | k3s kubectl -n u-user-a create --dry-run=server -f - 2>&1")
         assert "violates PodSecurity" in out, out
 
-    with subtest("the Tailscale sidecar waits for a key, then joins as box-<login>"):
+    with subtest("deploy makes each box a Tailscale auth key, and each sidecar joins as box-<login>"):
         pod = "-n u-user-a box-user-a-0"
-        machine.wait_until_succeeds(f"k3s kubectl logs {pod} -c tailscale | grep -q 'waiting for a Tailscale auth key'", timeout=60)
-        machine.wait_for_unit("headscale.service")
-        machine.succeed("headscale users create boxes")
-        user_id = machine.succeed("headscale users list -o json | jq -r '.[] | select(.name == \"boxes\") | .id'").strip()
-        key = machine.succeed(f"headscale preauthkeys create --user {user_id} --expiration 1h -o json | jq -r .key").strip()
-        machine.succeed(f"k3s kubectl -n u-user-a create secret generic tailscale-auth --from-literal=authkey={key}")
         # The kubelet refreshes a secret volume within about a minute, and the sidecar checks every 30 seconds.
-        machine.wait_until_succeeds("headscale nodes list -o json | jq -e 'any(.[]; .given_name == \"box-user-a\")'", timeout=240)
+        for login in ["user-a", "user-b"]:
+            machine.wait_until_succeeds(f"headscale nodes list -o json | jq -e 'any(.[]; .given_name == \"box-{login}\")'", timeout=240)
         # The box container sees neither the key nor the node key.
         machine.fail(f"k3s kubectl exec {pod} -c box -- test -e /run/secrets/tailscale")
         machine.fail(f"k3s kubectl exec {pod} -c box -- test -e /var/lib/tailscale")
@@ -142,6 +145,7 @@ pkgs.testers.runNixOSTest {
     with subtest("a second deploy skips the import and changes nothing"):
         out = machine.succeed("ame-deploy 2>&1")
         assert "already has" in out, out
+        assert "Tailscale auth key" not in out, out
         assert "configured" not in out, out
   '';
 }
