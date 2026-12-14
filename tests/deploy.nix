@@ -14,6 +14,18 @@ let
       profile = "staging";
       # headscale on the test node. Pods reach the node on its own address.
       tailscaleLoginServer = "http://192.168.1.1:8080";
+      # The node's private address is outside the boxes' default egress.
+      extraBoxEgress = [
+        {
+          to = [ { ipBlock.cidr = "192.168.1.1/32"; } ];
+          ports = [
+            {
+              port = 8080;
+              protocol = "TCP";
+            }
+          ];
+        }
+      ];
     }
   );
   deploy = mkDeploy {
@@ -116,6 +128,16 @@ pkgs.testers.runNixOSTest {
         # The box container sees neither the key nor the node key.
         machine.fail(f"k3s kubectl exec {pod} -c box -- test -e /run/secrets/tailscale")
         machine.fail(f"k3s kubectl exec {pod} -c box -- test -e /var/lib/tailscale")
+
+    with subtest("NetworkPolicy keeps a box away from the other box and the node"):
+        pod = "-n u-user-a box-user-a-0"
+        other = machine.succeed("k3s kubectl -n u-user-b get pod box-user-b-0 -o jsonpath='{.status.podIP}'").strip()
+        connect = lambda host, port: f"k3s kubectl exec {pod} -c box -- timeout 5 bash -c 'exec 3<>/dev/tcp/{host}/{port}'"
+        # The allowed rule works, so a refusal below comes from the policy.
+        machine.succeed(connect("192.168.1.1", 8080))
+        machine.fail(connect(other, 22))
+        machine.fail(connect("192.168.1.1", 6443))
+        machine.fail(connect("10.43.0.1", 443))
 
     with subtest("a second deploy skips the import and changes nothing"):
         out = machine.succeed("ame-deploy 2>&1")
