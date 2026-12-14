@@ -36,6 +36,8 @@ How we work: [process.md](process.md) (living). Milestone retrospectives: [retro
 | 0024 | [Constitutional paths stay human](adr/0024-constitutional-paths-stay-human.md) (Y) | Accepted |
 | 0025 | [Claude project as first supervisor](adr/0025-claude-project-as-first-supervisor.md) (Y) | Accepted |
 | 0026 | [Remote Nix builder for boxes](adr/0026-remote-nix-builder-for-boxes.md) (Y) | Accepted |
+| 0027 | [Agents push through an AME GitHub App](adr/0027-agents-push-through-a-github-app.md) | Proposed |
+| 0028 | [Box owners get a narrow role](adr/0028-box-owners-get-a-narrow-role.md) (Y) | Proposed |
 
 ## PDRs
 
@@ -60,4 +62,5 @@ How we work: [process.md](process.md) (living). Milestone retrospectives: [retro
 |---|---|
 | [HLD-0001: AME platform](design/hld-0001-ame-platform.md) | Draft |
 | [DDD-0001: M0 homelab boxes](design/ddd-0001-m0-homelab-boxes.md) | Draft |
+| [DDD-0002: M1 seed and attended dogfooding loop](design/ddd-0002-m1-attended-self-building.md) | Draft, revised after M0 |
 | [DDD-0002: M1 seed and attended dogfooding loop](design/ddd-0002-m1-attended-self-building.md) | Draft |
