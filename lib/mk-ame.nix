@@ -158,7 +158,13 @@ let
         kind = "Namespace";
         metadata = {
           name = ns;
-          inherit labels;
+          # Baseline, not restricted: the box runs sshd and setpriv as root to log in and drop to the user's uid.
+          # Baseline still refuses privileged pods, host namespaces and hostPath volumes, so namespace admins
+          # can't reach the node. Audit records what restricted would refuse.
+          labels = labels // {
+            "pod-security.kubernetes.io/enforce" = "baseline";
+            "pod-security.kubernetes.io/audit" = "restricted";
+          };
         };
       }
       {

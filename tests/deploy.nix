@@ -98,6 +98,11 @@ pkgs.testers.runNixOSTest {
             machine.succeed(f"k3s kubectl exec {pod} -- test -f /etc/claude-code/managed-settings.json")
             machine.succeed(f"k3s kubectl exec {pod} -- claude --version")
 
+    with subtest("Pod Security refuses a privileged hostPath pod in a box namespace"):
+        pod = '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"escape"},"spec":{"containers":[{"name":"c","image":"x","securityContext":{"privileged":true},"volumeMounts":[{"name":"root","mountPath":"/host"}]}],"volumes":[{"name":"root","hostPath":{"path":"/"}}]}}'
+        out = machine.fail(f"echo '{pod}' | k3s kubectl -n u-user-a create --dry-run=server -f - 2>&1")
+        assert "violates PodSecurity" in out, out
+
     with subtest("the Tailscale sidecar waits for a key, then joins as box-<login>"):
         pod = "-n u-user-a box-user-a-0"
         machine.wait_until_succeeds(f"k3s kubectl logs {pod} -c tailscale | grep -q 'waiting for a Tailscale auth key'", timeout=60)
