@@ -14,7 +14,7 @@ The seed has six parts:
 1. A staging VM, `ame-stg`, that agents deploy to (ADR-0023).
 2. Builds from boxes: Nix in the box image, a per-box key for the builder VM, and egress to it. The builder VM itself is live since M0 (ADR-0026).
 3. A `team/ame` layer with the `ame-dev` skill and the permissions that agents need.
-4. KM v0: one private git repo at `~/km` in each box, a stopgap until the KM service exists (ADR-0022).
+4. KM v0: one private git repo for the owner's personal circle, at `~/km` in user-a's boxes, a stopgap until the KM service exists (ADR-0022).
 5. Owner review on the constitutional paths (ADR-0024), through the AME GitHub App (decision D1, ADR-0027).
 6. A narrower role for box owners, so a namespace admin can't re-open box egress (ADR-0028).
 
@@ -53,9 +53,9 @@ The owner decides these before the build starts. Each one has a recommendation a
 | # | Question | Options | Recommendation | Decided |
 |---|---|---|---|---|
 | D1 | How does the owner review constitutional paths, when the owner and the PR author are the same account? | **A.** Agents push and open PRs through an AME GitHub App with no admin rights. The owner reviews as user-a, which the App is not (ADR-0027). **B.** A third GitHub account that only the owner uses, named as code owner. **C.** No required review in M1. The merge guard hook and owner-only merges stay the only controls. | **A.** It also takes the admin token out of the boxes, which closes the "edit the ruleset" path from the M0 review. It costs one App, a token sidecar and spike S4. If S4 fails, fall back to C for M1 and keep A for M2. | **A** (owner, 2026-12-14) |
-| D2 | Where do boxes build? The builder VM also builds every x86_64-linux closure the owner deploys to ame0, and a trusted Nix user there can plant any store path (T11). | **A.** A second builder VM only for boxes. The owner's builds never use it. **B.** Boxes build on ame-stg, which is already untrusted and disposable. It needs KVM for VM tests. **C.** Keep one builder, and make boxes untrusted Nix users. Remote builds then need signed inputs, which needs its own spike. | **A.** It keeps ame-stg simple and separates the owner's builds from agent builds completely. Spike S11 checks that the hypervisor has room. If not, B. | Open |
-| D3 | How do boxes write to `<homelab-repo>` in M1? It is private on a free plan, so GitHub offers no branch protection, and a merge to `main` deploys hosts (T12). | **A.** Upgrade the user-b account to a paid plan, then protect `main` as in D1 and install the App there. **B.** No box writes to `<homelab-repo>` in M1. `box-user-b` logs out of `gh`, and homelab changes come from threads on the Mac, as in M0. **C.** Keep today's state. | **B** for the seed, then **A** before a box works on homelab. The M1 build plan already does homelab work on the Mac. C leaves a path from a box to production. | Open |
-| D4 | Where does KM v0 live, given that each App installation reaches only its own account's repos? | **A.** One KM repo for each identity, in that identity's account, inside the App installation. **B.** One shared KM repo with a deploy key in each box. **C.** One shared repo, user-a's boxes only. | **A.** It keeps each identity's transcripts apart and needs no new credential. The KM service later merges them as collections. | Open |
+| D2 | Where do boxes build? The builder VM also builds every x86_64-linux closure the owner deploys to ame0, and a trusted Nix user there can plant any store path (T11). | **A.** A second builder VM only for boxes. The owner's builds never use it. **B.** Boxes build on ame-stg, which is already untrusted and disposable. It needs KVM for VM tests. **C.** Keep one builder, and make boxes untrusted Nix users. Remote builds then need signed inputs, which needs its own spike. | **A.** It keeps ame-stg simple and separates the owner's builds from agent builds completely. Spike S11 checks that the hypervisor has room. If not, B. | **A** (owner, 2026-12-14) |
+| D3 | How do boxes write to `<homelab-repo>` in M1? It is private on a free plan, so GitHub offers no branch protection, and a merge to `main` deploys hosts (T12). | **A.** Upgrade the user-b account to a paid plan, then protect `main` as in D1 and install the App there. **B.** No box writes to `<homelab-repo>` in M1. `box-user-b` logs out of `gh`, and homelab changes come from threads on the Mac, as in M0. **C.** Keep today's state. | **B** for the seed, then **A** before a box works on homelab. The M1 build plan already does homelab work on the Mac. C leaves a path from a box to production. | **B** (owner, 2026-12-14). No paid plan for now, so B holds until the repo moves somewhere that can protect `main`. |
+| D4 | Where does KM v0 live, given that each App installation reaches only its own account's repos? | **A.** One KM repo for each identity. **B.** One KM repo for each circle (ADR-0009, ADR-0022). M1 has one circle, the owner's personal circle, so one repo in user-a's account, inside user-a's App installation. **C.** One shared repo with a deploy key in each box. | **B.** Knowledge is scoped by circle, not by identity, as in a company. Under D3, `box-user-b` runs nothing in M1, so it needs no KM access yet. Later, circle repos move to one organization with one App installation. | **B** (owner, 2026-12-14) |
 
 ## Assumptions and spikes
 
@@ -70,7 +70,7 @@ Each row is an environment assumption that the design depends on. Before the bui
 | S5 | The `SessionEnd` hook fires for Remote Control sessions in worktree mode, with `session_id` and `transcript_path`, also when the session times out. | Add a logging hook to one box. End sessions in each way. | Feature 2 | Open |
 | S6 | `gitleaks` runs offline in the box and catches test secrets in a transcript. | Run it on a sample transcript that holds planted secrets. | Feature 2 | Open |
 | S7 | A custom role lets the owner exec, attach to tmux, read logs and delete pods, but refuses NetworkPolicy, Role and RoleBinding writes, and any read of Secrets. | Bind the role to the owner's OIDC user in a test namespace. Try each action. | Seed 6 | Open |
-| S8 | Each box can clone, commit and push its KM repo with the App token, also from the `SessionEnd` hook after the session's token file has rotated. | Push from a test pod with a token file, then again after a refresh. | Seed 4, feature 2 | Open |
+| S8 | A user-a box can clone, commit and push the KM repo with the App token, also from the `SessionEnd` hook after the session's token file has rotated. | Push from a test pod with a token file, then again after a refresh. | Seed 4, feature 2 | Open |
 | S9 | The hypervisor's per-VM firewall filters the builder's and ame-stg's traffic, and root in the guest can't change it. | Turn on the firewall for a scratch VM. As root in it, flush the guest's own rules and probe the LAN. | Seed 1, 2 | Open |
 | S10 | With only the App token, a box can't push to `main`, create or move a `v*` tag, enable auto-merge, merge before the owner's approval, push under `.github/workflows/`, or edit a ruleset. | Try each one from a test pod against the scratch repo from S4, with the final rules. | Seed 5 | Open |
 | S11 | The hypervisor has room for ame-stg and, with D2 option A, a second builder, next to ame0 and the existing builder. | Read the hypervisor's free memory, CPU and disk. Size both VMs. | Seed 1, 2 | Open |
@@ -108,7 +108,7 @@ The coordinator ticks an item when the PR or record that proves it merges, and l
 
 - [x] The owner decides D1: option A, the AME GitHub App.
 - [ ] An adversarial review of this design is done, and its findings are in the threat model.
-- [ ] The owner decides D2, D3 and D4.
+- [x] The owner decides D2 (A), D3 (B) and D4 (B).
 - [ ] Spikes S1 to S11 have results, and the design reflects them.
 
 **Seed**
@@ -116,7 +116,7 @@ The coordinator ticks an item when the PR or record that proves it merges, and l
 - [ ] ame-stg runs the `ame-host` module with the `staging` profile.
 - [ ] A box builds through the builder VM and deploys to ame-stg.
 - [ ] The `team/ame` layer is live on user-a's boxes.
-- [ ] KM v0 is cloned at `~/km` in each box.
+- [ ] KM v0 is cloned at `~/km` in user-a's boxes.
 - [ ] Owner review works as D1 says: spike S10's negative tests pass against the live rules on the `ame` repo.
 - [ ] No box holds a `gh` OAuth token: `gh auth status` without the App token fails in each box, and no `hosts.yml` is on a home volume.
 - [ ] D3 holds: `box-user-b` can't push to `<homelab-repo>`, or `main` there is protected.
@@ -153,7 +153,7 @@ Each phase starts when the one before it is done. Within a phase, independent th
 1. **Design review.** A thread reviews this design adversarially. The owner decides D1.
 2. **Spikes.** One thread for each spike, on the Mac. Each thread records its result in this design.
 3. **Seed, `ame` stack** (threads on the Mac): Nix and builder settings in the box image, the `staging` profile without the tailnet, per-identity egress and credentials, the narrower role, and the App token minter if D1 is A.
-4. **Seed, `<homelab-repo>` stack** (threads on the Mac): the ame-stg VM and the builder for boxes (D2) behind the hypervisor's firewall, builder keys and egress rules, the API audit log on ame0, the `team/ame` layer, the GitHub App and branch rules, then the `ame` input bump and deploy. The owner logs out of `gh` in each box and creates the KM repos (D4).
+4. **Seed, `<homelab-repo>` stack** (threads on the Mac): the ame-stg VM and the builder for boxes (D2) behind the hypervisor's firewall, builder keys and egress rules, the API audit log on ame0, the `team/ame` layer, the GitHub App and branch rules, then the `ame` input bump and deploy. The owner logs out of `gh` in each box and creates the KM repo in user-a's account (D4).
 5. **Seed check.** An end-to-end run from `box-user-a`, then an adversarial review of the live seed.
 6. **Features 1 to 7,** built by agents in boxes, in order.
 7. **Exit.** Measure, demo, and write the M1 retro.
@@ -207,7 +207,7 @@ In-box rules are advisory (ADR-0007). The real guards are that the box holds no 
 
 ### KM v0 layout
 
-KM v0 is one private git repo (the personal circle), cloned at `~/km` in each box. Each folder maps to one document collection in the future KM service. Frontmatter maps to document metadata. Nobody edits a file in another run's folder.
+KM v0 is one private git repo for the personal circle, in user-a's account, cloned at `~/km` in user-a's boxes (D4). Each folder maps to one document collection in the future KM service. Frontmatter maps to document metadata. Nobody edits a file in another run's folder.
 
 ```text
 ~/km/
