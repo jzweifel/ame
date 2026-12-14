@@ -55,6 +55,8 @@ in
   personal,
   # Command that exports the session id and model for the run trailers.
   sessionStartHook,
+  # Command that refuses Bash commands that merge or approve pull requests.
+  mergeGuardHook,
 }:
 [
   (json "managed/managed-settings.json" (
@@ -66,6 +68,17 @@ in
             {
               type = "command";
               command = sessionStartHook;
+            }
+          ];
+        }
+      ];
+      hooks.PreToolUse = [
+        {
+          matcher = "Bash";
+          hooks = [
+            {
+              type = "command";
+              command = mergeGuardHook;
             }
           ];
         }

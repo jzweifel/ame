@@ -71,6 +71,7 @@ let
     }).config;
 
   runTrailers = import ./run-trailers.nix { inherit pkgs; };
+  mergeGuard = import ./merge-guard.nix { inherit pkgs; };
 
   mkStack =
     id:
@@ -87,6 +88,7 @@ let
           upper = evalLayers upperModules;
           personal = evalLayers personalModules;
           sessionStartHook = lib.getExe runTrailers.sessionStart;
+          mergeGuardHook = lib.getExe mergeGuard;
         }
         ++ [
           {
