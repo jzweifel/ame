@@ -120,8 +120,9 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         test ! -e $b/user/CLAUDE.md
         check $b/managed/managed-settings.json '.permissions | has("allow") | not'
 
-        # Bundle: four objects per identity on homelab, no RoleBinding without OIDC.
-        check $bundle '.kind == "List" and (.items | length) == 8'
+        # Bundle: five objects per identity on homelab, no RoleBinding without OIDC.
+        check $bundle '.kind == "List" and (.items | length) == 10'
+        check $bundle '[.items[] | select(.kind == "NetworkPolicy") | .spec.egress[1].to[0].ipBlock.except | index("10.0.0.0/8")] == [0, 0]'
         check $bundle '[.items[] | select(.kind == "Namespace") | .metadata.name] | sort == ["u-user-a","u-user-b"]'
         check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-a") | .subjects[0].name == "oidc:user-a"'
         check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-b") | .subjects[0].name == "oidc:bee"'

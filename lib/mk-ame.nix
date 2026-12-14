@@ -40,6 +40,10 @@ in
   oidcUsernamePrefix ? "oidc:",
   # The tailnet's control server, for example a headscale URL. null means Tailscale's own.
   tailscaleLoginServer ? null,
+  # NetworkPolicy egress rules added to every box, for services on a private network,
+  # for example [ { to = [ { ipBlock.cidr = "10.0.0.5/32"; } ]; ports = [ { port = 443; protocol = "TCP"; } ]; } ].
+  # Give every field the API server defaults, such as protocol, or each apply reports the box as configured.
+  extraBoxEgress ? [ ],
 }:
 let
   profileConfig =
@@ -284,6 +288,63 @@ let
             };
             status.phase = "Pending";
           };
+        };
+      }
+    ]
+    ++ [
+      {
+        # Selects every pod in the namespace. No ingress rules: the sidecar reaches sshd over loopback.
+        # Egress: DNS and the public internet, so neither the box nor anything else in the namespace
+        # reaches the other boxes, the node, the API server or the LAN.
+        apiVersion = "networking.k8s.io/v1";
+        kind = "NetworkPolicy";
+        metadata = meta // {
+          name = "${name}-isolate";
+        };
+        spec = {
+          podSelector = { };
+          policyTypes = [
+            "Ingress"
+            "Egress"
+          ];
+          egress = [
+            {
+              to = [
+                {
+                  namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "kube-system";
+                  podSelector.matchLabels.k8s-app = "kube-dns";
+                }
+              ];
+              ports = [
+                {
+                  port = 53;
+                  protocol = "UDP";
+                }
+                {
+                  port = 53;
+                  protocol = "TCP";
+                }
+              ];
+            }
+            {
+              to = [
+                {
+                  ipBlock = {
+                    cidr = "0.0.0.0/0";
+                    # Private, tailnet (CGNAT) and link-local ranges. The pod and service networks are private too.
+                    except = [
+                      "10.0.0.0/8"
+                      "172.16.0.0/12"
+                      "192.168.0.0/16"
+                      "100.64.0.0/10"
+                      "169.254.0.0/16"
+                    ];
+                  };
+                }
+              ];
+            }
+          ]
+          ++ extraBoxEgress;
         };
       }
     ]
