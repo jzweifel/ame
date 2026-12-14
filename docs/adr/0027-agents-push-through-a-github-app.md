@@ -1,6 +1,6 @@
 # ADR-0027: Agents push through an AME GitHub App from M1
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-14)
 - Date: 2026-12-14
 
 ## Context

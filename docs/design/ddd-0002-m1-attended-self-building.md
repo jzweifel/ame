@@ -15,7 +15,7 @@ The seed has six parts:
 2. Builds from boxes: Nix in the box image, a per-box key for the builder VM, and egress to it. The builder VM itself is live since M0 (ADR-0026).
 3. A `team/ame` layer with the `ame-dev` skill and the permissions that agents need.
 4. KM v0: one private git repo at `~/km` in each box, a stopgap until the KM service exists (ADR-0022).
-5. Owner review on the constitutional paths (ADR-0024). How depends on decision D1 below.
+5. Owner review on the constitutional paths (ADR-0024), through the AME GitHub App (decision D1, ADR-0027).
 6. A narrower role for box owners, so a namespace admin can't re-open box egress (ADR-0028).
 
 Agents then build these features, in this order:
@@ -46,13 +46,13 @@ M0 changed several facts that the first draft of this design assumed. This revis
 | The deploy loads the box image over SSH with `sudo k3s ctr images import` on the node. The box image has no Nix. | An agent that deploys to ame-stg needs Nix in the box and an SSH path to the ame-stg node. Spikes S1 and S3 test this. |
 | The builder VM exists, and VM tests take 5 to 10 minutes there. | Seed part 2 is smaller. |
 
-## Open decisions
+## Decisions
 
-The owner decides these before the build starts. Each one has a recommendation.
+The owner decides these before the build starts. Each one has a recommendation and, once made, the owner's choice.
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| D1 | How does the owner review constitutional paths, when the owner and the PR author are the same account? | **A.** Agents push and open PRs through an AME GitHub App with no admin rights. The owner reviews as user-a, which the App is not (ADR-0027). **B.** A third GitHub account that only the owner uses, named as code owner. **C.** No required review in M1. The merge guard hook and owner-only merges stay the only controls. | **A.** It also takes the admin token out of the boxes, which closes the "edit the ruleset" path from the M0 review. It costs one App, a token sidecar and spike S4. If S4 fails, fall back to C for M1 and keep A for M2. |
+| # | Question | Options | Recommendation | Decided |
+|---|---|---|---|---|
+| D1 | How does the owner review constitutional paths, when the owner and the PR author are the same account? | **A.** Agents push and open PRs through an AME GitHub App with no admin rights. The owner reviews as user-a, which the App is not (ADR-0027). **B.** A third GitHub account that only the owner uses, named as code owner. **C.** No required review in M1. The merge guard hook and owner-only merges stay the only controls. | **A.** It also takes the admin token out of the boxes, which closes the "edit the ruleset" path from the M0 review. It costs one App, a token sidecar and spike S4. If S4 fails, fall back to C for M1 and keep A for M2. | **A** (owner, 2026-12-14) |
 
 ## Assumptions and spikes
 
@@ -93,7 +93,7 @@ The coordinator ticks an item when the PR or record that proves it merges, and l
 
 **Before the build**
 
-- [ ] The owner decides D1.
+- [x] The owner decides D1: option A, the AME GitHub App.
 - [ ] An adversarial review of this design is done, and its findings are in the threat model.
 - [ ] Spikes S1 to S7 have results, and the design reflects them.
 
