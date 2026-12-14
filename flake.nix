@@ -34,6 +34,38 @@
         ];
       };
 
+      # `nix run .#deploy` deploys examples/demo to Rancher Desktop. The image is built for
+      # the Linux of this machine's CPU, which is what Rancher Desktop's VM runs.
+      apps = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-darwin" "aarch64-linux" "x86_64-linux" ] (
+        system:
+        let
+          cpu = nixpkgs.lib.head (nixpkgs.lib.splitString "-" system);
+          deploy = self.lib.mkDeploy {
+            pkgs = pkgsFor system;
+            ame = self.lib.mkAme (
+              import ./examples/demo
+              // {
+                pkgs = pkgsFor "${cpu}-linux";
+                profile = "demo";
+              }
+            );
+            defaultFlags = [
+              "--load"
+              "nerdctl"
+              "--context"
+              "rancher-desktop"
+            ];
+          };
+        in
+        {
+          deploy = {
+            type = "app";
+            program = nixpkgs.lib.getExe deploy;
+            meta.description = "Deploy the examples/demo boxes to Rancher Desktop";
+          };
+        }
+      );
+
       # The box image is Linux only, so the checks need a Linux system or builder.
       checks = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
         system:

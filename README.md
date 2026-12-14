@@ -15,10 +15,34 @@ Design records are in [docs/](docs/README.md).
 | `lib.mkDeploy` | The deploy command for a `lib.mkAme` result: loads the box image, applies Secrets from sops files and the bundle, and waits for the boxes |
 | `checks.<system>.box` | A NixOS VM test that runs a box from the fake stack in Docker and checks it over SSH |
 | `checks.<system>.deploy` | A NixOS VM test that deploys the fake stack to a single-node k3s and checks that both boxes come up |
+| `apps.<system>.deploy` | Deploys the fake identities in `examples/demo` to Rancher Desktop with the `demo` profile |
 
 The checks exist only for `x86_64-linux` and `aarch64-linux`, because the box image is Linux only. On a Mac, run them through a Linux remote builder.
 
-`examples/demo` comes in a later M0 step.
+## Demo on Rancher Desktop
+
+`nix run .#deploy` in this repo deploys two fake boxes, `user-a` and `user-b`, from [examples/demo](examples/demo) to Rancher Desktop. The `demo` profile has no Tailscale sidecar and no OIDC RoleBinding, so it needs no tailnet, identity provider or secrets. The image is built for the Linux of the machine's CPU, so an Apple Silicon Mac needs an `aarch64-linux` Nix builder, such as nixpkgs' `darwin.linux-builder`.
+
+1. Start Rancher Desktop with containerd and Kubernetes. It needs no admin access:
+
+   ```bash
+   rdctl start --container-engine.name containerd --kubernetes.enabled --application.admin-access=false
+   ```
+
+2. Put `~/.rd/bin` on `PATH`, so the deploy finds `nerdctl`.
+3. Deploy. The command loads the image with `nerdctl`, applies the bundle to the `rancher-desktop` context, and waits for both boxes:
+
+   ```bash
+   nix run .#deploy
+   ```
+
+4. Attach to a box's tmux session. Root may attach to the identity's tmux server, so no SSH key is needed. Press `Ctrl-b d` to detach:
+
+   ```bash
+   kubectl --context rancher-desktop exec -it -n u-user-a box-user-a-0 -c box -- tmux -S /tmp/tmux-1000/default attach -t main
+   ```
+
+5. In the `remote-control` window, Remote Control waits until you sign in. Run `claude auth login` in the first window to sign in.
 
 ## Build a stack with `lib.mkAme`
 
@@ -107,11 +131,7 @@ The command runs these steps:
 
 With `--context <ctx>` it runs `kubectl` locally against that context. Without it, `--load k3s` runs `k3s kubectl` on the node, and the other modes use the current context. `--dry-run` checks that the cluster answers and knows every kind in the bundle, and changes nothing. `--help` lists every flag.
 
-On Rancher Desktop:
-
-```bash
-nix run .#deploy -- --load nerdctl --context rancher-desktop
-```
+On Rancher Desktop, pass `--load nerdctl --context rancher-desktop`.
 
 ## Add an identity
 
