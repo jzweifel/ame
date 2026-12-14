@@ -4,6 +4,8 @@ Format and conventions: see [ADR-0001](adr/0001-record-architecture-decisions.md
 
 This folder is the canonical copy, in the AME repo on GitHub.
 
+How we work: [process.md](process.md) (living). Milestone retrospectives: [retros/](retros/), starting with [M0](retros/m0.md).
+
 ## ADRs
 
 | # | Title | Status |
