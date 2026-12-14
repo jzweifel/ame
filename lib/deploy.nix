@@ -12,6 +12,12 @@
   # Default flags, so a consumer's `nix run .#deploy` needs none, for example
   # [ "--load" "k3s" "--ssh" "admin@ame0" ]. Flags given on the command line come after these.
   defaultFlags ? [ ],
+  # A shell command that prints a new one-time Tailscale auth key, for example
+  # "ssh root@hs headscale preauthkeys create --user 2 --expiration 1h -o json | jq -r .key".
+  # The deploy runs it, with AME_LOGIN set, for each box whose namespace has no tailscale-auth
+  # Secret yet, and stores the key there. The key never reaches the store or disk.
+  # Delete a box's Secret to give it a new key, for example after its tailscale-state volume is lost.
+  tailscaleAuthKeyCommand ? null,
 }:
 let
   inherit (pkgs) lib;
@@ -22,6 +28,8 @@ let
 
   # containerd names an image without a registry docker.io/library/<name>.
   containerdRef = "docker.io/library/${ame.imageRef}";
+
+  logins = map (id: id.login) (lib.attrValues ame.identities);
 in
 pkgs.writeShellApplication {
   name = "ame-deploy";
@@ -29,6 +37,7 @@ pkgs.writeShellApplication {
     coreutils
     gnugrep
     gzip
+    jq
     kubectl
     openssh
     sops
@@ -143,6 +152,27 @@ pkgs.writeShellApplication {
 
     echo "ame-deploy: applying the ${ame.profile.name} bundle"
     kube "''${apply[@]}" < ${ame.bundle}
+
+    ${lib.optionalString (ame.profile.tailscale && tailscaleAuthKeyCommand != null) ''
+      for login in ${lib.escapeShellArgs logins}; do
+        ns=u-$login
+        # Not grep -q, as above. A failed lookup counts as no Secret, and the create below then fails too.
+        if kube get secret tailscale-auth --namespace "$ns" --ignore-not-found -o name < /dev/null | grep . > /dev/null; then
+          continue
+        fi
+        if $dry_run; then
+          echo "ame-deploy: would make a Tailscale auth key for box-$login"
+          continue
+        fi
+        echo "ame-deploy: making a Tailscale auth key for box-$login"
+        key=$(AME_LOGIN=$login bash -c ${lib.escapeShellArg tailscaleAuthKeyCommand} < /dev/null)
+        if [[ -z $key ]]; then
+          echo "ame-deploy: the Tailscale auth key command printed nothing for box-$login" >&2
+          exit 1
+        fi
+        printf '%s' "$key" | kube create secret generic tailscale-auth --namespace "$ns" --from-file=authkey=/dev/stdin
+      done
+    ''}
 
     if $dry_run || ! $wait; then
       exit 0
