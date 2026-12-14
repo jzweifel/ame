@@ -24,11 +24,12 @@ This document describes how the owner and Claude build AME today. It is a descri
 
 1. **Decide.** Write or update decision records: ADRs for architecture, PDRs for product, an HLD for the platform, and a DDD for the milestone. Each DDD lists its environment assumptions and has a short threat model: how could a box abuse this? The owner accepts the records. See [docs/README.md](README.md). (Assumptions and threat model are new after M0.)
 2. **Plan.** The coordinator turns the DDD into ordered steps, with the definition of done for the milestone.
-3. **Spike.** For each environment assumption in the DDD, a thread tests it in an hour or less. (New after M0.)
-4. **Build.** One thread for each step. Each thread follows [the step lifecycle](#the-step-lifecycle).
-5. **Review.** A separate thread does an end-to-end test against the definition of done, then an adversarial review. Fix the gaps it finds as new steps.
-6. **Demo.** Show the milestone working on the demo target (Rancher Desktop).
-7. **Retro.** Write `docs/retros/<milestone>.md` and update this document.
+3. **Review the design.** A separate thread reviews the DDD adversarially and adds what it finds to the threat model. The owner decides the open decisions. (New after M0.)
+4. **Spike.** For each environment assumption in the DDD, a thread tests it in an hour or less. (New after M0.)
+5. **Build.** One thread for each step. Each thread follows [the step lifecycle](#the-step-lifecycle).
+6. **Review.** A separate thread does an end-to-end test against the definition of done, then an adversarial review. Fix the gaps it finds as new steps.
+7. **Demo.** Show the milestone working on the demo target (Rancher Desktop).
+8. **Retro.** Write `docs/retros/<milestone>.md` and update this document.
 
 ## The step lifecycle
 
@@ -79,4 +80,5 @@ These are open costs of the current process. Remove an item when it no longer ap
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | Adds the design review step, first used for M1. |
 | 2026-12-14 | First version, written from M0 practice. Adds the spike and threat-model steps from the M0 retro. |
