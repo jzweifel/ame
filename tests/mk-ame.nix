@@ -101,6 +101,20 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         test "$(grep -c -i "^co-authored-by:" <<< "$amended")" = 1
         test "$(grep -c "^AME-Run: run-1$" <<< "$amended")" = 1
 
+        # The merge guard blocks merges, approvals, protection changes and pushes to main, and lets other commands through.
+        guard=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command' $a/managed/managed-settings.json)
+        run() { jq -n --arg c "$1" '{tool_input: {command: $c}}' | $guard 2> /dev/null; }
+        for c in "gh pr merge 10 --squash" "gh pr review 10 --approve" "bash -c 'gh pr merge 3'" \
+          "gh api -X PUT repos/o/r/pulls/10/merge" "gh api repos/o/r/pulls/10/reviews -f event=APPROVE" \
+          "gh api -X DELETE repos/o/r/rulesets/1" "gh api -X PUT repos/o/r/branches/main/protection" \
+          "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'" \
+          "git push origin main" "git push origin HEAD:main" "git -C repo push -f origin +master"; do
+          if run "$c"; then echo "FAIL: merge guard allowed: $c"; exit 1; fi
+        done
+        for c in "gh pr create --draft" "gh pr view 10" "git push -u origin docs/fix-main" "git pull origin main" "gh api repos/o/r/pulls/10"; do
+          run "$c" || { echo "FAIL: merge guard blocked: $c"; exit 1; }
+        done
+
         # user-b has no team or personal layer, so it gets only the company layer.
         test ! -e $b/env/bin/jq
         test ! -e $b/user/CLAUDE.md

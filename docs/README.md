@@ -49,7 +49,7 @@ This folder is the canonical copy, in the AME repo on GitHub.
 | 0008 | [Handoff approval](pdr/0008-handoff-approval.md) | Accepted |
 | 0009 | [Native KM editing in AME](pdr/0009-native-km-editing-in-ame.md) (Y) | Accepted |
 | 0010 | [AME builds itself](pdr/0010-ame-builds-itself.md) | Accepted |
-| 0011 | [Both identities do agent work and review](pdr/0011-both-identities-do-agent-work-and-review.md) (Y) | Accepted |
+| 0011 | [Both identities do agent work and review](pdr/0011-both-identities-do-agent-work-and-review.md) (Y) | Accepted, amended 2026-12-13 |
 | 0012 | [Multiplayer sessions](pdr/0012-multiplayer-sessions.md) | Proposed |
 
 ## Designs
