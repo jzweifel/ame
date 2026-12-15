@@ -120,8 +120,25 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         test ! -e $b/user/CLAUDE.md
         check $b/managed/managed-settings.json '.permissions | has("allow") | not'
 
-        # Bundle: five objects per identity on homelab, no RoleBinding without OIDC.
-        check $bundle '.kind == "List" and (.items | length) == 10'
+        # Bundle: the owner role, then five objects per identity on homelab. No RBAC without OIDC.
+        check $bundle '.kind == "List" and (.items | length) == 11'
+        grep -q "Host builder" $a/etc/ssh/ssh_config
+        grep -q "ExampleHostKeyForTestsOnly" $a/etc/ssh/ssh_known_hosts
+        test ! -s $b/etc/ssh/ssh_config
+
+        # The box owner role: work in the box, but no Secrets and no writes that undo the isolation.
+        role='.items[] | select(.kind == "ClusterRole" and .metadata.name == "ame-box-owner")'
+        check $bundle "[$role | .rules[] | .resources[] | select(. == \"secrets\" or . == \"roles\" or . == \"rolebindings\" or . == \"serviceaccounts\")] == []"
+        check $bundle "[$role | .rules[] | select(.resources | index(\"networkpolicies\")) | .verbs[]] | sort == [\"get\",\"list\",\"watch\"]"
+        check $bundle "$role | any(.rules[]; (.resources | index(\"pods/exec\")) and (.verbs | sort) == [\"create\",\"get\"])"
+        check $bundle '[.items[] | select(.kind == "RoleBinding") | .roleRef.name] == ["ame-box-owner","ame-box-owner"]'
+
+        # Per-identity egress: user-a's box reaches its build machine, user-b's doesn't.
+        check $bundle '.items[] | select(.kind == "NetworkPolicy" and .metadata.namespace == "u-user-a") | .spec.egress[2].to[0].ipBlock.cidr == "192.168.1.1/32"'
+        check $bundle '.items[] | select(.kind == "NetworkPolicy" and .metadata.namespace == "u-user-b") | (.spec.egress | length) == 2'
+        # Credentials reach the box container only, read-only.
+        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.volumes[0].secret.secretName == "box-credentials"'
+        check $bundle '[.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[1].volumeMounts // [] | map(.name) | index("credentials")] == [null, null]'
         check $bundle '[.items[] | select(.kind == "NetworkPolicy") | .spec.egress[1].to[0].ipBlock.except | index("10.0.0.0/8")] == [0, 0]'
         check $bundle '[.items[] | select(.kind == "Namespace") | .metadata.name] | sort == ["u-user-a","u-user-b"]'
         check $bundle '[.items[] | select(.kind == "Namespace") | .metadata.labels."pod-security.kubernetes.io/enforce"] == ["baseline","baseline"]'
@@ -131,11 +148,13 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         sidecar='.items[] | select(.kind == "StatefulSet" and .metadata.name == "box-user-a") | .spec.template.spec.containers[1]'
         check $bundle "$sidecar | .name == \"tailscale\" and .command == [\"/bin/ame-tailscale\"]"
         check $bundle "$sidecar | .env | from_entries | .AME_LOGIN == \"user-a\" and .AME_TAILSCALE_LOGIN_SERVER == \"https://hs.example.com\""
-        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].volumeMounts | map(.name) == ["home"]'
+        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].volumeMounts | map(.name) == ["home", "credentials"]'
         check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.volumeClaimTemplates | map(.metadata.name) == ["home", "tailscale-state"]'
         check $bundle ".items[] | select(.kind == \"StatefulSet\" and .metadata.name == \"box-user-a\") | .spec.template.spec.containers[0].env | from_entries | .AME_STACK == \"$a\" and .AME_REMOTE_CONTROL == \"true\""
         check $bundle "[.items[] | select(.kind == \"StatefulSet\") | .spec.template.spec.containers[0].image] == [\"$imageRef\", \"$imageRef\"]"
-        check $staging '[.items[] | select(.kind == "RoleBinding")] | length == 0'
+        check $staging '[.items[] | select(.kind == "RoleBinding" or .kind == "ClusterRole")] | length == 0'
+        # Staging boxes stay off the tailnet: fake identities must not join the owner's tailnet.
+        check $staging '.items[] | select(.kind == "StatefulSet") | (.spec.template.spec.containers | length) == 1 and (.spec.volumeClaimTemplates | length) == 1'
         check $staging '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_REMOTE_CONTROL == "false"'
         check $demo '.items[] | select(.kind == "StatefulSet") | (.spec.template.spec.containers | length) == 1 and (.spec.volumeClaimTemplates | length) == 1'
 

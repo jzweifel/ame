@@ -101,6 +101,9 @@ let
         "TERMINFO_DIRS=/share/terminfo"
         "LANG=C.UTF-8"
       )
+      if [[ -f /run/ame/credentials/kubeconfig ]]; then
+        session_env+=("KUBECONFIG=/run/ame/credentials/kubeconfig")
+      fi
       as_user() {
         setpriv --reuid=1000 --regid=1000 --init-groups -- \
           env -i "HOME=$home" "USER=$login" "SHELL=/bin/bash" "''${session_env[@]}" "$@"
@@ -152,6 +155,9 @@ let
       fi
 
       mkdir -p /etc/ssh /var/empty /run
+      # The client side: the identity's hosts, with keys from /run/ame/credentials.
+      ln -sfn "$stack/etc/ssh/ssh_config" /etc/ssh/ssh_config
+      ln -sfn "$stack/etc/ssh/ssh_known_hosts" /etc/ssh/ssh_known_hosts
       cat > /etc/ssh/sshd_config <<EOF
       Port 22
       HostKey $keys/ssh_host_ed25519_key

@@ -9,6 +9,24 @@
       };
       sshKeys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForTestsOnly user-a" ];
       layers.teams = [ "ame" ];
+      # A build machine on the LAN that only user-a's box reaches.
+      egress = [
+        {
+          to = [ { ipBlock.cidr = "192.168.1.1/32"; } ];
+          ports = [
+            {
+              port = 8080;
+              protocol = "TCP";
+            }
+          ];
+        }
+      ];
+      sshConfig = ''
+        Host builder
+          HostName 192.168.1.1
+          IdentityFile /run/ame/credentials/builder-key
+      '';
+      sshKnownHosts = [ "192.168.1.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleHostKeyForTestsOnly" ];
     };
     user-b = {
       # The OIDC provider knows user-b by another name.

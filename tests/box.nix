@@ -52,13 +52,14 @@ pkgs.testers.runNixOSTest {
     machine.succeed(
       "install -Dm600 ${keys.snakeOilEd25519PrivateKey} /root/.ssh/id_ed25519",
       "docker volume create home",
+      "mkdir -p /creds && echo 'apiVersion: v1' > /creds/kubeconfig",
     )
 
     # extra comes after the bundle's env, so it overrides it: docker keeps the last -e for a name.
     def start(extra=""):
         env = machine.succeed("jq -r -f ${dockerEnv} ${ame.bundle}").split()
         machine.succeed(
-            "docker run -d --name box -p 2222:22 -v home:/home/user-a "
+            "docker run -d --name box -p 2222:22 -v home:/home/user-a -v /creds:/run/ame/credentials:ro "
             + " ".join(env) + f" {extra} ${ame.imageRef}"
         )
         machine.wait_until_succeeds(f"{ssh} true", timeout=60)
@@ -74,6 +75,13 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed(f"{ssh} git config user.email").strip() == "user-a@example.com"
         assert machine.succeed(f"{ssh} 'echo $AME_PROFILE'").strip() == "staging"
         machine.succeed(f"{ssh} claude --version")
+
+    with subtest("the identity's ssh client settings and credentials reach the session"):
+        machine.succeed(f"{ssh} grep -q 'Host builder' /etc/ssh/ssh_config")
+        machine.succeed(f"{ssh} 'ssh -G builder | grep -qx \"identityfile /run/ame/credentials/builder-key\"'")
+        machine.succeed(f"{ssh} grep -q ExampleHostKeyForTestsOnly /etc/ssh/ssh_known_hosts")
+        assert machine.succeed(f"{ssh} 'echo $KUBECONFIG'").strip() == "/run/ame/credentials/kubeconfig"
+        machine.succeed(f"{ssh} cat /run/ame/credentials/kubeconfig")
 
     with subtest("Claude Code sees the managed and user scopes"):
         machine.succeed(f"{ssh} test -f /etc/claude-code/managed-settings.json")

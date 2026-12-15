@@ -11,10 +11,11 @@ let
       tailscale = true;
     };
     # Staging host: fake identities, nothing signs in to Claude, cluster-admin kubeconfig.
+    # No tailnet, so fake identities never join the owner's tailnet.
     staging = {
       oidc = false;
       remoteControl = false;
-      tailscale = true;
+      tailscale = false;
     };
     # Rancher Desktop on a laptop: no tailnet, reach boxes with port-forward.
     demo = {
@@ -40,10 +41,6 @@ in
   oidcUsernamePrefix ? "oidc:",
   # The tailnet's control server, for example a headscale URL. null means Tailscale's own.
   tailscaleLoginServer ? null,
-  # NetworkPolicy egress rules added to every box, for services on a private network,
-  # for example [ { to = [ { ipBlock.cidr = "10.0.0.5/32"; } ]; ports = [ { port = 443; protocol = "TCP"; } ]; } ].
-  # Give every field the API server defaults, such as protocol, or each apply reports the box as configured.
-  extraBoxEgress ? [ ],
 }:
 let
   profileConfig =
@@ -113,6 +110,14 @@ let
           {
             path = "etc/ssh/authorized_keys";
             text = lib.concatMapStrings (k: k + "\n") id.sshKeys;
+          }
+          {
+            path = "etc/ssh/ssh_config";
+            text = id.sshConfig;
+          }
+          {
+            path = "etc/ssh/ssh_known_hosts";
+            text = lib.concatMapStrings (k: k + "\n") id.sshKnownHosts;
           }
         ];
       env = pkgs.buildEnv {
@@ -196,7 +201,19 @@ let
           selector.matchLabels = labels;
           template = {
             metadata.labels = labels;
-            spec.volumes = lib.optional profileConfig.tailscale {
+            spec.volumes = [
+              {
+                # Keys and kubeconfigs that the deploy applies for this box. Optional, so a box without any starts.
+                # World-readable is fine: only the box container mounts it, and ssh accepts keys that root owns.
+                name = "credentials";
+                secret = {
+                  secretName = "box-credentials";
+                  optional = true;
+                  defaultMode = 292; # 0444
+                };
+              }
+            ]
+            ++ lib.optional profileConfig.tailscale {
               name = "tailscale-auth";
               # Optional, so the box starts before the key exists. The sidecar waits for it.
               secret = {
@@ -232,6 +249,11 @@ let
                   {
                     name = "home";
                     mountPath = "/home/${id.login}";
+                  }
+                  {
+                    name = "credentials";
+                    mountPath = "/run/ame/credentials";
+                    readOnly = true;
                   }
                 ];
               }
@@ -350,7 +372,7 @@ let
               ];
             }
           ]
-          ++ extraBoxEgress;
+          ++ id.egress;
         };
       }
     ]
@@ -358,12 +380,12 @@ let
       apiVersion = "rbac.authorization.k8s.io/v1";
       kind = "RoleBinding";
       metadata = meta // {
-        name = "${name}-admin";
+        name = "${name}-owner";
       };
       roleRef = {
         apiGroup = "rbac.authorization.k8s.io";
         kind = "ClusterRole";
-        name = "admin";
+        name = boxOwnerRole.metadata.name;
       };
       subjects = [
         {
@@ -374,7 +396,73 @@ let
       ];
     };
 
-  manifests = lib.concatMap boxManifests (lib.attrValues ids);
+  # What an identity may do in its own box namespace: look around, exec and attach to work in the box,
+  # read logs, port-forward and restart the pod. It can't write NetworkPolicies, RBAC, ServiceAccounts
+  # or Secrets, so it can't re-open the box's egress, and it can't read Secrets, so a stolen kubeconfig
+  # gets no keys. Changes to the box go through the deploy.
+  boxOwnerRole = {
+    apiVersion = "rbac.authorization.k8s.io/v1";
+    kind = "ClusterRole";
+    metadata.name = "ame-box-owner";
+    rules = [
+      {
+        apiGroups = [ "" ];
+        resources = [
+          "pods"
+          "pods/log"
+          "services"
+          "endpoints"
+          "configmaps"
+          "persistentvolumeclaims"
+          "events"
+        ];
+        verbs = [
+          "get"
+          "list"
+          "watch"
+        ];
+      }
+      {
+        apiGroups = [ "" ];
+        resources = [ "pods" ];
+        verbs = [ "delete" ];
+      }
+      {
+        # kubectl opens exec and attach over WebSockets, which the API server authorizes as get.
+        apiGroups = [ "" ];
+        resources = [
+          "pods/exec"
+          "pods/attach"
+          "pods/portforward"
+        ];
+        verbs = [
+          "get"
+          "create"
+        ];
+      }
+      {
+        apiGroups = [ "apps" ];
+        resources = [ "statefulsets" ];
+        verbs = [
+          "get"
+          "list"
+          "watch"
+        ];
+      }
+      {
+        apiGroups = [ "networking.k8s.io" ];
+        resources = [ "networkpolicies" ];
+        verbs = [
+          "get"
+          "list"
+          "watch"
+        ];
+      }
+    ];
+  };
+
+  manifests =
+    lib.optional profileConfig.oidc boxOwnerRole ++ lib.concatMap boxManifests (lib.attrValues ids);
 in
 {
   inherit
