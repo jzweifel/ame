@@ -26,6 +26,14 @@
           HostName 192.168.1.1
           IdentityFile /run/ame/credentials/builder-key
       '';
+      github = {
+        installationId = 1;
+        repositories = [
+          "ame"
+          "km"
+        ];
+      };
+      kmRepo = "https://github.com/user-a/km.git";
       nixBuilders = [
         "ssh-ng://nix-remote@builder x86_64-linux /run/ame/credentials/builder-key 4 1 kvm -"
       ];

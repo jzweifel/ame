@@ -4,6 +4,7 @@
 { pkgs, stacks }:
 let
   inherit (pkgs) lib;
+  github = import ./github-app.nix { inherit pkgs; };
 
   # Keeps Remote Control running. It exits when the network drops for long
   # or before the user signs in, so retry until the pod stops.
@@ -150,6 +151,10 @@ let
         as_user install -m 600 "$stack/user-mcp.json" "$cfg"
       fi
 
+      # Agents reach GitHub only with the App token. A gh login from before the App would outlive it on
+      # the home volume with a person's full rights, so remove it on every start.
+      rm -f "$home/.config/gh/hosts.yml"
+
       # Host keys live on the home volume, so the box keeps its host identity across restarts.
       keys=$home/.ame/ssh-host
       mkdir -p "$keys"
@@ -191,6 +196,13 @@ let
         as_user tmux new-window -d -t main -n remote-control -c "$work" ${lib.getExe remoteControl}
       fi
 
+      # The knowledge repo. The first token can arrive minutes after the box starts, so retry until the clone works.
+      if [[ -n ''${AME_KM_REPO:-} && ! -e $home/km ]]; then
+        # shellcheck disable=SC2016 # the window's shell expands $AME_KM_REPO
+        as_user tmux new-window -d -t main -n km-clone -c "$home" \
+          bash -c 'until git clone -q "$AME_KM_REPO" km; do echo "ame: retrying the km clone in 30 seconds"; sleep 30; done'
+      fi
+
       exec "$(command -v sshd)" -D -e -f /etc/ssh/sshd_config
     '';
   };
@@ -208,12 +220,15 @@ let
     openssh
     tmux
     git
-    gh
+    # Reads the App token file on each call.
+    github.gh
     jq
     nix
     claude-code
     # The sidecar runs /bin/ame-tailscale.
     tailscaleSidecar
+    # The minter pod runs /bin/ame-github-token-minter.
+    github.minter
     dockerTools.binSh
     dockerTools.usrBinEnv
     dockerTools.caCertificates

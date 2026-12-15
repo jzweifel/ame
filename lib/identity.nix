@@ -101,6 +101,27 @@ in
       '';
     };
 
+    github = {
+      installationId = mkOption {
+        type = types.nullOr types.ints.positive;
+        default = null;
+        description = "The GitHub App's installation on this identity's account. null gives the box no GitHub token.";
+      };
+      repositories = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "ame" ];
+        description = "Repos, by name in the installation's account, that the box's token may write to.";
+      };
+    };
+
+    kmRepo = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "https://github.com/user-a/km.git";
+      description = "The knowledge repo that the box clones to ~/km with its GitHub token. Add it to `github.repositories`.";
+    };
+
     credentialMode = mkOption {
       type = types.enum [ "subscription" ];
       default = "subscription";
