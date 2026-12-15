@@ -125,6 +125,12 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         grep -q "Host builder" $a/etc/ssh/ssh_config
         grep -q "ExampleHostKeyForTestsOnly" $a/etc/ssh/ssh_known_hosts
         test ! -s $b/etc/ssh/ssh_config
+        grep -qx "builders = ssh-ng://nix-remote@builder .*" $a/etc/nix/nix.conf
+        grep -qx "max-jobs = 0" $a/etc/nix/nix.conf
+        (! grep -q builders $b/etc/nix/nix.conf)
+        # The store volume, seeded by an init container from the same image.
+        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.initContainers[0].command == ["/bin/ame-nix-seed"]'
+        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].volumeMounts | any(.name == "nix" and .mountPath == "/nix")'
 
         # The box owner role: work in the box, but no Secrets and no writes that undo the isolation.
         role='.items[] | select(.kind == "ClusterRole" and .metadata.name == "ame-box-owner")'
@@ -148,15 +154,15 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         sidecar='.items[] | select(.kind == "StatefulSet" and .metadata.name == "box-user-a") | .spec.template.spec.containers[1]'
         check $bundle "$sidecar | .name == \"tailscale\" and .command == [\"/bin/ame-tailscale\"]"
         check $bundle "$sidecar | .env | from_entries | .AME_LOGIN == \"user-a\" and .AME_TAILSCALE_LOGIN_SERVER == \"https://hs.example.com\""
-        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].volumeMounts | map(.name) == ["home", "credentials"]'
-        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.volumeClaimTemplates | map(.metadata.name) == ["home", "tailscale-state"]'
+        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].volumeMounts | map(.name) == ["home", "nix", "credentials"]'
+        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.volumeClaimTemplates | map(.metadata.name) == ["home", "nix", "tailscale-state"]'
         check $bundle ".items[] | select(.kind == \"StatefulSet\" and .metadata.name == \"box-user-a\") | .spec.template.spec.containers[0].env | from_entries | .AME_STACK == \"$a\" and .AME_REMOTE_CONTROL == \"true\""
         check $bundle "[.items[] | select(.kind == \"StatefulSet\") | .spec.template.spec.containers[0].image] == [\"$imageRef\", \"$imageRef\"]"
         check $staging '[.items[] | select(.kind == "RoleBinding" or .kind == "ClusterRole")] | length == 0'
         # Staging boxes stay off the tailnet: fake identities must not join the owner's tailnet.
-        check $staging '.items[] | select(.kind == "StatefulSet") | (.spec.template.spec.containers | length) == 1 and (.spec.volumeClaimTemplates | length) == 1'
+        check $staging '.items[] | select(.kind == "StatefulSet") | (.spec.template.spec.containers | length) == 1 and (.spec.volumeClaimTemplates | length) == 2'
         check $staging '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_REMOTE_CONTROL == "false"'
-        check $demo '.items[] | select(.kind == "StatefulSet") | (.spec.template.spec.containers | length) == 1 and (.spec.volumeClaimTemplates | length) == 1'
+        check $demo '.items[] | select(.kind == "StatefulSet") | (.spec.template.spec.containers | length) == 1 and (.spec.volumeClaimTemplates | length) == 2'
 
         touch $out
       '';

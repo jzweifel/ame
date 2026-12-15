@@ -89,6 +89,18 @@ in
       description = "Lines of the box's system ssh_known_hosts, so the first connection to a host needs no prompt.";
     };
 
+    nixBuilders = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [
+        "ssh-ng://nix-remote@10.0.0.5 x86_64-linux /run/ame/credentials/builder-key 4 1 nixos-test,big-parallel,kvm - <base64 host key>"
+      ];
+      description = ''
+        Nix remote builders for the box, in the nix.conf `builders` machine format, with keys from /run/ame/credentials.
+        With builders set, the box builds nothing itself. Open the builders' SSH ports with `egress`.
+      '';
+    };
+
     credentialMode = mkOption {
       type = types.enum [ "subscription" ];
       default = "subscription";
