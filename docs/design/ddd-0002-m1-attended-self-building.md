@@ -40,7 +40,7 @@ M0 changed several facts that the first draft of this design assumed. This revis
 | A managed merge guard hook refuses merge, approve, review, ruleset and push-to-`main` commands in boxes. | The `team/ame` layer no longer needs its own deny rules for these. The hook matches command text, so it stays a guardrail. |
 | The owner reviews `ame` as user-a, the PR author, so a required code owner review can't pass (ADR-0024 note). | The first draft's branch protection can't work. Decision D1 picks a replacement. |
 | A namespace admin can add a NetworkPolicy that re-opens box egress. | A narrower role replaces `admin` (seed part 6, ADR-0028). |
-| Each box's NetworkPolicy blocks private ranges, including the builder VM and other LAN hosts. | Boxes that build or deploy need `extraBoxEgress` rules for the builder and ame-stg, and nothing else. |
+| Each box's NetworkPolicy blocks private ranges, including the builder VM and other LAN hosts. | Boxes that build or deploy need egress rules for the builder and ame-stg, and nothing else. The seed replaces the global `extraBoxEgress` with each identity's `egress`. |
 | Boxes reach the tailnet through a Tailscale sidecar until headscale 0.30 ships (ADR-0020 amendment). Tailnet auth keys are made at deploy time. | Staging boxes don't join the tailnet: they hold fake identities. The `staging` profile turns the sidecar off. |
 | The OIDC provider's user name can differ from the GitHub login (`oidcUser`). | No change for staging, which has OIDC off. |
 | The deploy loads the box image over SSH with `sudo k3s ctr images import` on the node. The box image has no Nix. | An agent that deploys to ame-stg needs Nix in the box and an SSH path to the ame-stg node. Spikes S1 and S3 test this. |
@@ -153,7 +153,7 @@ Each phase starts when the one before it is done. Within a phase, independent th
 1. **Design review.** A thread reviews this design adversarially. The owner decides D1.
 2. **Spikes.** One thread for each spike, on the Mac. Each thread records its result in this design.
 3. **Seed, `ame` stack** (threads on the Mac): Nix and builder settings in the box image, the `staging` profile without the tailnet, per-identity egress and credentials, the narrower role, and the App token minter if D1 is A.
-4. **Seed, `<homelab-repo>` stack** (threads on the Mac): the ame-stg VM and the builder for boxes (D2) behind the hypervisor's firewall, builder keys and egress rules, the API audit log on ame0, the `team/ame` layer, the GitHub App and branch rules, then the `ame` input bump and deploy. The owner logs out of `gh` in each box and creates the KM repo in user-a's account (D4).
+4. **Seed, `<homelab-repo>` stack** (threads on the Mac). The first deploy after the `ame` stack also deletes each box's old `box-<login>-admin` RoleBinding, because a deploy only adds and updates objects: the ame-stg VM and the builder for boxes (D2) behind the hypervisor's firewall, builder keys and egress rules, the API audit log on ame0, the `team/ame` layer, the GitHub App and branch rules, then the `ame` input bump and deploy. The owner logs out of `gh` in each box and creates the KM repo in user-a's account (D4).
 5. **Seed check.** An end-to-end run from `box-user-a`, then an adversarial review of the live seed.
 6. **Features 1 to 7,** built by agents in boxes, in order.
 7. **Exit.** Measure, demo, and write the M1 retro.
@@ -165,30 +165,30 @@ Each phase starts when the one before it is done. Within a phase, independent th
 | Host | Role | Who deploys to it | Identities |
 |---|---|---|---|
 | ame0 | Runs the real boxes for user-a (owns `ame`) and user-b (owns `<homelab-repo>`) | The owner, by rebuilding `<homelab-repo>` at a pinned `ame` tag | user-a, user-b |
-| ame-stg | Runs the same `ame-host` module with a `staging` profile | Agents, with `nix run .#deploy -- --context ame-stg` | Fake: `stg-a`, `stg-b` |
+| ame-stg | Runs the same `ame-host` module with a `staging` profile | Agents, with `nix run .#deploy-staging` | Fake: `stg-a`, `stg-b` |
 | Builder VM | Runs `nix flake check` and NixOS VM tests for boxes | Nobody: boxes send builds to it over SSH | None |
 
 All three hosts are NixOS VMs on the hypervisor, defined in `<homelab-repo>`. ame-stg holds no real logins, secrets or data. It can be wiped and rebuilt at any time.
 
 The `staging` profile differs from `homelab` in three ways:
 
-- It uses the fake identities `stg-a` and `stg-b`, with SSH keys from a test keypair in the repo.
+- It uses the fake identities `stg-a` and `stg-b` from `examples/staging`, with no SSH keys.
 - Its boxes skip Remote Control, because nothing signs in to Claude on staging.
-- Its boxes skip the Tailscale sidecar, because fake identities must not join the owner's tailnet. Agents reach staging boxes with `kubectl exec`. (In M0 code, `staging` still turns the sidecar on. The seed changes it.)
+- Its boxes skip the Tailscale sidecar, because fake identities must not join the owner's tailnet. Agents reach staging boxes with `kubectl exec`.
 - Its OIDC flags are off, so the deploy uses a cluster-admin kubeconfig for ame-stg.
 
 ### Box credentials for M1
 
 | Credential | Where it lives in the box | Scope | Source |
 |---|---|---|---|
-| Kubeconfig | `~/.kube/config`, one context named `ame-stg` | cluster-admin on ame-stg only | sops secret in `<homelab-repo>`, mounted read-only |
-| Builder key | `~/.ssh/ame-builder`, Ed25519 | Login as `nix-remote` on the builder VM only | sops secret, one key per box |
-| ame-stg node key | `~/.ssh/ame-stg`, Ed25519 | Login on the ame-stg node with sudo. cluster-admin is root on that node anyway (spike S3) | sops secret, one key per box |
-| GitHub, D1 option A | A token file from a Secret that the minter rewrites at least 15 minutes before expiry, without revoking the old token. A `gh` wrapper and a git credential helper read the file on each call (spike S4) | The AME GitHub App's installation on the identity's account: contents, pull requests and issues, no administration | A minter outside the box namespaces holds the App's private key. The box namespace sees only a token for its own repos (ADR-0027 note) |
-| GitHub, otherwise | None. The seed logs out of `gh` and deletes `~/.config/gh/hosts.yml` (T13) | None | None |
+| Kubeconfig | `/run/ame/credentials/kubeconfig`, one context named `ame-stg`. The box sets `KUBECONFIG` to it | cluster-admin on ame-stg only | The `box-credentials` Secret, from a sops file in `<homelab-repo>`, mounted read-only |
+| Builder key | `/run/ame/credentials/builder-key`, Ed25519, named in the identity's `nixBuilders` | Login as `nix-remote` on the builder VM only | The `box-credentials` Secret, one key per box |
+| ame-stg node key | `/run/ame/credentials/ame-stg-key`, Ed25519, named by the `ame-stg` host in the identity's `sshConfig` | Login on the ame-stg node with sudo. cluster-admin is root on that node anyway (spike S3) | The `box-credentials` Secret, one key per box |
+| GitHub, D1 option A | `/run/ame/github/token`, from the `github-token` Secret that the minter rewrites every 30 minutes, without revoking the old token. A `gh` wrapper and a git credential helper read the file on each call (spike S4) | The AME GitHub App's installation on the identity's account: contents, pull requests and issues, no administration | A minter outside the box namespaces holds the App's private key. The box namespace sees only a token for its own repos (ADR-0027 note) |
+| GitHub, otherwise | None. The box deletes `~/.config/gh/hosts.yml` on every start (T13) | None | None |
 | Claude | `claude auth login`, typed by the owner (M0) | The personal plan | Never in sops |
 
-The kubeconfig has no context for ame0, and nothing in the box can create one, because the box has no ame0 credentials. Only user-a's boxes get these credentials and the egress rules for the builder and ame-stg. user-b's boxes keep the M0 policy. In M0 code, `extraBoxEgress` applies to every box and both identities include the `ame` team layer, so the seed keys egress and credentials by identity. The staging test key never reaches the `homelab` profile: an assertion in `mkAme` checks it. The builder key is a classical signature key, which ADR-0013 allows as a tracked exception. The builder's sshd offers only ML-KEM key exchange, the same as ame0.
+The kubeconfig has no context for ame0, and nothing in the box can create one, because the box has no ame0 credentials. Only user-a's boxes get these credentials and the egress rules for the builder and ame-stg. user-b's boxes keep the M0 policy. In M0 code, `extraBoxEgress` applied to every box and both identities include the `ame` team layer, so the seed keys egress and credentials by identity: the identity options `egress`, `nixBuilders`, `sshConfig`, `sshKnownHosts`, `github` and `kmRepo`. The staging identities have no SSH keys, because agents reach staging boxes with `kubectl exec`, so no test key exists to leak into the `homelab` profile. The builder key is a classical signature key, which ADR-0013 allows as a tracked exception. The builder's sshd offers only ML-KEM key exchange, the same as ame0.
 
 ### The `team/ame` layer
 
@@ -201,7 +201,7 @@ The layer lives in `<homelab-repo>` at `layers/team/ame.nix`. user-a's stack inc
 | `permissions.allow` | `nix` (build, flake check, run), `kubectl --context ame-stg`, `gh` (issue, pr create, pr view) |
 | `permissions.deny` | `kubectl` without `--context ame-stg`. The company layer's merge guard hook already refuses merge, review, ruleset and push-to-`main` commands |
 | `packages` | `gitleaks`, `kubectl`, `yq` |
-| Nix settings | `builders = ssh-ng://nix-remote@<builder> x86_64-linux ~/.ssh/ame-builder` and `builders-use-substitutes = true` |
+| Nix settings | None in the layer. The identity's `nixBuilders` sets `builders`, `builders-use-substitutes = true` and `max-jobs = 0` in the box's `nix.conf` |
 
 In-box rules are advisory (ADR-0007). The real guards are that the box holds no ame0 credentials, the NetworkPolicy, and the owner's review as D1 decides.
 
@@ -304,7 +304,7 @@ The upper layers and secrets of a deployment live in `<homelab-repo>`. GitHub en
 
 | Interface | Shape |
 |---|---|
-| `nix run .#deploy -- --context ame-stg --load k3s --ssh <deployer>@ame-stg` | Same deploy app as M0, built for the `staging` profile. It picks fake identities and turns off Remote Control, the tailnet and OIDC |
+| `nix run .#deploy-staging` | Same deploy command as M0, for the fake identities in `examples/staging` and the `staging` profile, which turns off Remote Control, the tailnet and OIDC. It loads the image over the `ame-stg` ssh host and applies with the `ame-stg` context |
 | `nix run .#smoke -- --context ame-stg [--identity stg-a]` | Deploys, waits for the box pod to be Ready (timeout 300 s), runs `claude --version` in it, and checks that `/etc/claude-code/managed-settings.json` matches the rendered layers. Prints one JSON line and exits 0 on pass, 1 on deploy failure, 2 on timeout, 3 on a wrong Claude Code version, 4 on a layer mismatch |
 | `ame-dev` skill | Steps for an AME change: read the charter, build, run `nix flake check` on the builder, deploy to ame-stg, run the smoke test, open a draft PR |
 | `SessionEnd` hook `ame-run-capture` | Reads the hook JSON on stdin (`session_id`, `transcript_path`, `reason`). Redacts, then writes `~/km/runs/<run-id>.md`, commits it to the KM repo and pushes |
@@ -348,7 +348,7 @@ sequenceDiagram
   T->>T: read charter and ame-dev skill, write code
   T->>B: nix flake check (remote build)
   B-->>T: pass
-  T->>S: nix run .#deploy --context ame-stg
+  T->>S: nix run .#deploy-staging
   T->>S: nix run .#smoke
   S-->>T: exit 0
   T->>G: push branch, open draft PR with trailers and run record link
