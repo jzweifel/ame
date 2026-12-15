@@ -59,21 +59,21 @@ The owner decides these before the build starts. Each one has a recommendation a
 
 ## Assumptions and spikes
 
-Each row is an environment assumption that the design depends on. Before the build starts, one thread tests each assumption in an hour or less, and records the result here. If a spike fails, the design changes before any build step starts.
+Each row is an environment assumption that the design depends on. Before the build starts, one thread tests each assumption in an hour or less, and records the result here. If a spike fails, the design changes before any build step starts. The spikes ran on 2026-12-14 and 2026-12-15. [The spike record](../reviews/m1-spikes.md) has the evidence and the changes that the results make to this design.
 
 | # | Assumption | Spike | Blocks | Result |
 |---|---|---|---|---|
-| S1 | Nix runs in an unprivileged box pod under Pod Security baseline, as single-user Nix with its store on a volume, and sends builds to the builder VM. | Run single-user Nix in a test pod on ame0. Build a small x86_64 derivation through the builder. | Seed 2 | Open |
-| S2 | Egress rules for one identity can open the builder's port 22 and ame-stg's ports 22 and 6443, and nothing else in private ranges. Another identity's box gets none of them. | Add the rules for a test namespace on ame0. From it and from a second namespace, probe the builder, ame-stg, ame0, one other LAN host, and the home's public address. | Seed 1, 2 | Open |
-| S3 | A box can deploy to ame-stg: build the image on the builder, copy it to the box (the home volume is 20 GiB), and load it on the node over SSH. cluster-admin on ame-stg is root on its node anyway, so the node key needs no sudo limit. | Run the deploy from a test pod on a scratch k3s VM. | Seed 1, feature 1 | Open |
-| S4 | With a GitHub App installation token that a sidecar refreshes each hour, `gh`, `git push` and Claude Code's PR flow work in a box. The PR shows the App as author, and the owner can approve it as user-a. A token minter outside the box namespace serves each box a token for its own repos only. | Make a test App on a scratch repo. Run a PR flow with a token file, across one refresh. Note: with "approve the latest push", the owner can't approve a fixup that the owner pushed. | Seed 5, if D1 is A | Open |
-| S5 | The `SessionEnd` hook fires for Remote Control sessions in worktree mode, with `session_id` and `transcript_path`, also when the session times out. | Add a logging hook to one box. End sessions in each way. | Feature 2 | Open |
-| S6 | `gitleaks` runs offline in the box and catches test secrets in a transcript. | Run it on a sample transcript that holds planted secrets. | Feature 2 | Open |
-| S7 | A custom role lets the owner exec, attach to tmux, read logs and delete pods, but refuses NetworkPolicy, Role and RoleBinding writes, and any read of Secrets. | Bind the role to the owner's OIDC user in a test namespace. Try each action. | Seed 6 | Open |
-| S8 | A user-a box can clone, commit and push the KM repo with the App token, also from the `SessionEnd` hook after the session's token file has rotated. | Push from a test pod with a token file, then again after a refresh. | Seed 4, feature 2 | Open |
-| S9 | The hypervisor's per-VM firewall filters the builder's and ame-stg's traffic, and root in the guest can't change it. | Turn on the firewall for a scratch VM. As root in it, flush the guest's own rules and probe the LAN. | Seed 1, 2 | Open |
-| S10 | With only the App token, a box can't push to `main`, create or move a `v*` tag, enable auto-merge, merge before the owner's approval, push under `.github/workflows/`, or edit a ruleset. | Try each one from a test pod against the scratch repo from S4, with the final rules. | Seed 5 | Open |
-| S11 | The hypervisor has room for ame-stg and, with D2 option A, a second builder, next to ame0 and the existing builder. | Read the hypervisor's free memory, CPU and disk. Size both VMs. | Seed 1, 2 | Open |
+| S1 | Nix runs in an unprivileged box pod under Pod Security baseline, as single-user Nix with its store on a volume, and sends builds to the builder VM. | Run single-user Nix in a test pod on ame0. Build a small x86_64 derivation through the builder. | Seed 2 | Pass (2026-12-15). Needs a passwd entry for the box user and `max-jobs = 0`. See [spikes](../reviews/m1-spikes.md). |
+| S2 | Egress rules for one identity can open the builder's port 22 and ame-stg's ports 22 and 6443, and nothing else in private ranges. Another identity's box gets none of them. | Add the rules for a test namespace on ame0. From it and from a second namespace, probe the builder, ame-stg, ame0, one other LAN host, and the home's public address. | Seed 1, 2 | Pass (2026-12-15). A new pod reaches the LAN for up to a second before the policy applies. See [spikes](../reviews/m1-spikes.md). |
+| S3 | A box can deploy to ame-stg: build the image on the builder, copy it to the box (the home volume is 20 GiB), and load it on the node over SSH. cluster-admin on ame-stg is root on its node anyway, so the node key needs no sudo limit. | Run the deploy from a test pod on a scratch k3s VM. | Seed 1, feature 1 | Pass (2026-12-15). Build 135 s, image 419 MiB, deploy 83 s. See [spikes](../reviews/m1-spikes.md). |
+| S4 | With a GitHub App installation token that a sidecar refreshes each hour, `gh`, `git push` and Claude Code's PR flow work in a box. The PR shows the App as author, and the owner can approve it as user-a. A token minter outside the box namespace serves each box a token for its own repos only. | Make a test App on a scratch repo. Run a PR flow with a token file, across one refresh. Note: with "approve the latest push", the owner can't approve a fixup that the owner pushed. | Seed 5, if D1 is A | Pass (2026-12-15). A refreshed token reaches the pod about two minutes after the Secret changes. See [spikes](../reviews/m1-spikes.md). |
+| S5 | The `SessionEnd` hook fires for Remote Control sessions in worktree mode, with `session_id` and `transcript_path`, also when the session times out. | Add a logging hook to one box. End sessions in each way. | Feature 2 | Partial (2026-12-15). Fires on archive. Doesn't fire on stop. Timeout open. See [spikes](../reviews/m1-spikes.md). |
+| S6 | `gitleaks` runs offline in the box and catches test secrets in a transcript. | Run it on a sample transcript that holds planted secrets. | Feature 2 | Pass (2026-12-15). Misses plain passwords, as T6 expects. See [spikes](../reviews/m1-spikes.md). |
+| S7 | A custom role lets the owner exec, attach to tmux, read logs and delete pods, but refuses NetworkPolicy, Role and RoleBinding writes, and any read of Secrets. | Bind the role to the owner's OIDC user in a test namespace. Try each action. | Seed 6 | Pass (2026-12-15). Exec and attach need `get` and `create`. See [spikes](../reviews/m1-spikes.md). |
+| S8 | A user-a box can clone, commit and push the KM repo with the App token, also from the `SessionEnd` hook after the session's token file has rotated. | Push from a test pod with a token file, then again after a refresh. | Seed 4, feature 2 | Pass (2026-12-15). See [spikes](../reviews/m1-spikes.md). |
+| S9 | The hypervisor's per-VM firewall filters the builder's and ame-stg's traffic, and root in the guest can't change it. | Turn on the firewall for a scratch VM. As root in it, flush the guest's own rules and probe the LAN. | Seed 1, 2 | Pass (2026-12-15). Needs the datacenter firewall on, now on with accept-all policies. See [spikes](../reviews/m1-spikes.md). |
+| S10 | With only the App token, a box can't push to `main`, create or move a `v*` tag, enable auto-merge, merge before the owner's approval, push under `.github/workflows/`, or edit a ruleset. | Try each one from a test pod against the scratch repo from S4, with the final rules. | Seed 5 | Pass (2026-12-15). After the owner's approval, the App can merge through the API. See [spikes](../reviews/m1-spikes.md). |
+| S11 | The hypervisor has room for ame-stg and, with D2 option A, a second builder, next to ame0 and the existing builder. | Read the hypervisor's free memory, CPU and disk. Size both VMs. | Seed 1, 2 | Pass (2026-12-15). About 21 GiB free. ame-stg 2 vCPU, 4 GiB. Box builder 4 vCPU, 6 GiB. See [spikes](../reviews/m1-spikes.md). |
 
 ## Threat model
 
@@ -183,8 +183,8 @@ The `staging` profile differs from `homelab` in three ways:
 |---|---|---|---|
 | Kubeconfig | `~/.kube/config`, one context named `ame-stg` | cluster-admin on ame-stg only | sops secret in `<homelab-repo>`, mounted read-only |
 | Builder key | `~/.ssh/ame-builder`, Ed25519 | Login as `nix-remote` on the builder VM only | sops secret, one key per box |
-| ame-stg node key | `~/.ssh/ame-stg`, Ed25519 | Login on the ame-stg node, where sudo allows only `k3s ctr images import` | sops secret, one key per box |
-| GitHub, D1 option A | A token file that a sidecar refreshes each hour | The AME GitHub App's installation on the identity's account: contents, pull requests and issues, no administration | A minter outside the box namespaces holds the App's private key. The box namespace sees only a token for its own repos (ADR-0027 note) |
+| ame-stg node key | `~/.ssh/ame-stg`, Ed25519 | Login on the ame-stg node with sudo. cluster-admin is root on that node anyway (spike S3) | sops secret, one key per box |
+| GitHub, D1 option A | A token file from a Secret that the minter rewrites at least 15 minutes before expiry, without revoking the old token. A `gh` wrapper and a git credential helper read the file on each call (spike S4) | The AME GitHub App's installation on the identity's account: contents, pull requests and issues, no administration | A minter outside the box namespaces holds the App's private key. The box namespace sees only a token for its own repos (ADR-0027 note) |
 | GitHub, otherwise | None. The seed logs out of `gh` and deletes `~/.config/gh/hosts.yml` (T13) | None | None |
 | Claude | `claude auth login`, typed by the owner (M0) | The personal plan | Never in sops |
 
@@ -277,7 +277,7 @@ The verdict log is the labeled data for the M2 shadow judge, so a reject must na
 | `stack` | The `AME-Stack` hash |
 | `model` | The model or models used |
 | `started`, `ended` | Timestamps |
-| `end_reason` | The reason from the `SessionEnd` hook |
+| `end_reason` | The reason from the `SessionEnd` hook, or `open` while the session runs. A stopped session stays open and fires no `SessionEnd` (spike S5), so a `Stop` hook updates the record after each turn |
 | `commits` | Commit SHAs made in the session, with their trailers |
 | `prs` | PR URLs opened or updated in the session |
 | `smoke` | The last smoke test result, if any |
