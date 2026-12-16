@@ -8,6 +8,7 @@
   ame,
   # sops files that each decrypt to Kubernetes manifests, usually Secrets. They are
   # decrypted in memory and piped to kubectl, so plaintext never reaches the store or disk.
+  # Give Secret values as base64 data, not stringData, which kubectl apply reports as changed on every deploy.
   secrets ? [ ],
   # Default flags, so a consumer's `nix run .#deploy` needs none, for example
   # [ "--load" "k3s" "--ssh" "admin@ame0" ]. Flags given on the command line come after these.
@@ -145,6 +146,11 @@ pkgs.writeShellApplication {
       kube version < /dev/null
     fi
 
+    ${lib.optionalString (secrets != [ ]) ''
+      # The Secrets go into namespaces that the bundle makes, so a first deploy needs those first.
+      echo "ame-deploy: applying the namespaces"
+      jq '.items |= map(select(.kind == "Namespace"))' ${ame.bundle} | kube "''${apply[@]}"
+    ''}
     ${lib.concatMapStrings (f: ''
       echo "ame-deploy: applying ${baseNameOf f}"
       sops --decrypt ${lib.escapeShellArg "${f}"} | kube "''${apply[@]}"

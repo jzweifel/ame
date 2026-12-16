@@ -28,8 +28,28 @@ let
       };
     }
   );
+  # The App's key as a sops file, encrypted to an age key made for this test, so the deploy applies it to a fresh cluster.
+  # data, not stringData: kubectl apply reports stringData as changed on every deploy.
+  testSecrets =
+    pkgs.runCommand "ame-test-secrets"
+      {
+        nativeBuildInputs = with pkgs; [
+          age
+          jq
+          openssl
+          sops
+        ];
+      }
+      ''
+        mkdir $out
+        age-keygen -o $out/age.key 2> /dev/null
+        openssl genrsa 2048 > key.pem
+        jq -n --rawfile key key.pem '{apiVersion: "v1", kind: "Secret", metadata: {name: "github-app", namespace: "ame-system"}, data: {"private-key.pem": ($key | @base64)}}' > secrets.json
+        sops --encrypt --age "$(age-keygen -y $out/age.key)" secrets.json > $out/secrets.json
+      '';
   deploy = mkDeploy {
     inherit pkgs ame;
+    secrets = [ "${testSecrets}/secrets.json" ];
     defaultFlags = [
       "--load"
       "k3s"
@@ -125,6 +145,7 @@ pkgs.testers.runNixOSTest {
           };
         };
       };
+      environment.variables.SOPS_AGE_KEY_FILE = "${testSecrets}/age.key";
       networking.firewall.allowedTCPPorts = [
         8080
         8081
@@ -164,10 +185,8 @@ pkgs.testers.runNixOSTest {
             machine.succeed(f"k3s kubectl exec {pod} -c box -- nix --version")
 
     with subtest("the minter writes user-a's App token, and the box reads it"):
-        machine.succeed(
-            "openssl genrsa -out /tmp/app.pem 2048",
-            "k3s kubectl -n ame-system create secret generic github-app --from-file=private-key.pem=/tmp/app.pem",
-        )
+        # The deploy applied the key from its sops file into ame-system, which only the bundle makes.
+        machine.succeed("k3s kubectl -n ame-system get secret github-app")
         machine.wait_until_succeeds("k3s kubectl -n u-user-a get secret github-token", timeout=180)
         machine.succeed("jq -e 'select(.repositories == [\"ame\", \"km\"] and .permissions.contents == \"write\" and (.permissions | has(\"administration\") | not))' /tmp/github-requests")
         # A Secret volume catches up within about two minutes.
