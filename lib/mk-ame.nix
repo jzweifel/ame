@@ -37,6 +37,8 @@ in
   # One of the profile names above.
   profile,
   homeSize ? "20Gi",
+  # The box's Nix store. Builds come back here from the builders, so keep it apart from home.
+  nixSize ? "40Gi",
   # Must match ame.host.oidc.usernamePrefix on the host.
   oidcUsernamePrefix ? "oidc:",
   # The tailnet's control server, for example a headscale URL. null means Tailscale's own.
@@ -114,6 +116,18 @@ let
           {
             path = "etc/ssh/ssh_config";
             text = id.sshConfig;
+          }
+          {
+            path = "etc/nix/nix.conf";
+            text = ''
+              experimental-features = nix-command flakes
+            ''
+            + lib.optionalString (id.nixBuilders != [ ]) ''
+              builders = ${lib.concatStringsSep " ; " id.nixBuilders}
+              builders-use-substitutes = true
+              # Builds run on the builders only, never in the pod.
+              max-jobs = 0
+            '';
           }
           {
             path = "etc/ssh/ssh_known_hosts";
@@ -221,6 +235,20 @@ let
                 optional = true;
               };
             };
+            spec.initContainers = [
+              {
+                name = "nix-seed";
+                image = imageRef;
+                imagePullPolicy = "IfNotPresent";
+                command = [ "/bin/ame-nix-seed" ];
+                volumeMounts = [
+                  {
+                    name = "nix";
+                    mountPath = "/mnt/nix";
+                  }
+                ];
+              }
+            ];
             spec.containers = [
               {
                 name = "box";
@@ -249,6 +277,10 @@ let
                   {
                     name = "home";
                     mountPath = "/home/${id.login}";
+                  }
+                  {
+                    name = "nix";
+                    mountPath = "/nix";
                   }
                   {
                     name = "credentials";
@@ -298,6 +330,18 @@ let
                 storageClassName = "local-path";
                 accessModes = [ "ReadWriteOnce" ];
                 resources.requests.storage = homeSize;
+                volumeMode = "Filesystem";
+              };
+              status.phase = "Pending";
+            }
+            {
+              apiVersion = "v1";
+              kind = "PersistentVolumeClaim";
+              metadata.name = "nix";
+              spec = {
+                storageClassName = "local-path";
+                accessModes = [ "ReadWriteOnce" ];
+                resources.requests.storage = nixSize;
                 volumeMode = "Filesystem";
               };
               status.phase = "Pending";

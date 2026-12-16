@@ -26,6 +26,9 @@
           HostName 192.168.1.1
           IdentityFile /run/ame/credentials/builder-key
       '';
+      nixBuilders = [
+        "ssh-ng://nix-remote@builder x86_64-linux /run/ame/credentials/builder-key 4 1 kvm -"
+      ];
       sshKnownHosts = [ "192.168.1.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleHostKeyForTestsOnly" ];
     };
     user-b = {

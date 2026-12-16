@@ -12,6 +12,8 @@ let
       identities = example.identities // {
         user-a = example.identities.user-a // {
           sshKeys = [ keys.snakeOilEd25519PublicKey ];
+          # No builder in the test, so the box builds locally.
+          nixBuilders = [ ];
         };
       };
     }
@@ -41,7 +43,7 @@ pkgs.testers.runNixOSTest {
   nodes.machine = {
     virtualisation = {
       docker.enable = true;
-      diskSize = 8192;
+      diskSize = 12288;
       memorySize = 2048;
     };
     environment.systemPackages = [ pkgs.jq ];
@@ -52,14 +54,17 @@ pkgs.testers.runNixOSTest {
     machine.succeed(
       "install -Dm600 ${keys.snakeOilEd25519PrivateKey} /root/.ssh/id_ed25519",
       "docker volume create home",
+      "docker volume create nix",
       "mkdir -p /creds && echo 'apiVersion: v1' > /creds/kubeconfig",
     )
 
     # extra comes after the bundle's env, so it overrides it: docker keeps the last -e for a name.
     def start(extra=""):
         env = machine.succeed("jq -r -f ${dockerEnv} ${ame.bundle}").split()
+        # As the StatefulSet's init container does. Docker would copy the image's /nix into an empty volume, so seed it first.
+        machine.succeed("docker run --rm -v nix:/mnt/nix --entrypoint /bin/ame-nix-seed ${ame.imageRef}")
         machine.succeed(
-            "docker run -d --name box -p 2222:22 -v home:/home/user-a -v /creds:/run/ame/credentials:ro "
+            "docker run -d --name box -p 2222:22 -v home:/home/user-a -v nix:/nix -v /creds:/run/ame/credentials:ro "
             + " ".join(env) + f" {extra} ${ame.imageRef}"
         )
         machine.wait_until_succeeds(f"{ssh} true", timeout=60)
@@ -82,6 +87,16 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"{ssh} grep -q ExampleHostKeyForTestsOnly /etc/ssh/ssh_known_hosts")
         assert machine.succeed(f"{ssh} 'echo $KUBECONFIG'").strip() == "/run/ame/credentials/kubeconfig"
         machine.succeed(f"{ssh} cat /run/ame/credentials/kubeconfig")
+
+    with subtest("single-user Nix builds into the box's own store, and garbage collection keeps the image"):
+        assert machine.succeed(f"{ssh} stat -c %U /nix/store").strip() == "user-a"
+        # Docker's seccomp profile refuses the user namespaces that the build sandbox needs. A pod allows them.
+        build = "nix build --impure --option sandbox false --no-link --print-out-paths --expr 'derivation { name = \\\"t\\\"; system = builtins.currentSystem; builder = \\\"/bin/sh\\\"; args = [ \\\"-c\\\" \\\"echo hi > \\$out\\\" ]; }'"
+        out = machine.succeed(f"{ssh} \"{build}\"").strip()
+        machine.succeed(f"{ssh} grep -qx hi {out}")
+        machine.succeed(f"{ssh} nix-store --gc")
+        machine.succeed(f"{ssh} claude --version")
+        machine.succeed(f"{ssh} 'nix-store --verify-path $(readlink -f $(command -v claude))'")
 
     with subtest("Claude Code sees the managed and user scopes"):
         machine.succeed(f"{ssh} test -f /etc/claude-code/managed-settings.json")

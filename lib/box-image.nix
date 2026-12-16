@@ -109,6 +109,10 @@ let
           env -i "HOME=$home" "USER=$login" "SHELL=/bin/bash" "''${session_env[@]}" "$@"
       }
 
+      # Single-user Nix: the box user owns the /nix volume, and the identity's builders do the builds.
+      mkdir -p /etc/nix
+      ln -sfn "$stack/etc/nix/nix.conf" /etc/nix/nix.conf
+
       # Upper layers: Claude Code reads its managed scope from /etc/claude-code.
       ln -sfn "$stack/managed" /etc/claude-code
 
@@ -190,9 +194,6 @@ let
       exec "$(command -v sshd)" -D -e -f /etc/ssh/sshd_config
     '';
   };
-in
-pkgs.dockerTools.buildLayeredImage {
-  name = "ame-box";
   contents = with pkgs; [
     bashInteractive
     coreutils
@@ -209,6 +210,7 @@ pkgs.dockerTools.buildLayeredImage {
     git
     gh
     jq
+    nix
     claude-code
     # The sidecar runs /bin/ame-tailscale.
     tailscaleSidecar
@@ -223,6 +225,70 @@ pkgs.dockerTools.buildLayeredImage {
       }) stacks
     ))
   ];
+
+  # Everything the box container runs. The seed copies this closure to the /nix volume.
+  closure = pkgs.closureInfo {
+    rootPaths = contents ++ [
+      pkgs.tini
+      entrypoint
+    ];
+  };
+
+  # The box mounts a volume at /nix, so it builds with single-user Nix and keeps its store across
+  # restarts. That volume hides the image's own store, so this init container copies the image's
+  # closure into it and registers it, as the box user, who owns the store.
+  nixSeed = pkgs.writeShellApplication {
+    name = "ame-nix-seed";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.nix
+      pkgs.util-linux
+    ];
+    text = ''
+      target=''${1:-/mnt/nix}
+      mkdir -p "$target/store" "$target/var/nix/gcroots"
+      chown 1000:1000 "$target" "$target/store" "$target/var" "$target/var/nix" "$target/var/nix/gcroots"
+      # Nix wants a home that the user owns, and this container has no passwd entry to find one.
+      seed_home=/tmp/ame-nix-seed
+      mkdir -p "$seed_home"
+      chown 1000:1000 "$seed_home"
+      as_box() { setpriv --reuid=1000 --regid=1000 --clear-groups -- env USER=box HOME="$seed_home" "$@"; }
+
+      # Copy each path under a temporary name first, so a stopped seed never leaves a partial store path.
+      tmp=$target/.ame-seed
+      rm -rf "$tmp"
+      as_box mkdir "$tmp"
+      while read -r path; do
+        name=''${path#/nix/store/}
+        [[ -e $target/store/$name ]] && continue
+        as_box cp -a "$path" "$tmp/$name"
+        # Moving a directory to a new parent rewrites its "..", which needs write access to it.
+        if [[ -d $tmp/$name && ! -L $tmp/$name ]]; then
+          as_box chmod u+w "$tmp/$name"
+          as_box mv "$tmp/$name" "$target/store/$name"
+          as_box chmod u-w "$target/store/$name"
+        else
+          as_box mv "$tmp/$name" "$target/store/$name"
+        fi
+      done < ${closure}/store-paths
+      rmdir "$tmp"
+
+      as_box nix-store --store "local?root=$(dirname "$target")" --load-db < ${closure}/registration
+      # Garbage collection keeps the running image and may free the paths of older images.
+      # The closure info itself is not in the closure, so root each path of it.
+      roots=$target/var/nix/gcroots/ame-image
+      rm -rf "$roots"
+      as_box mkdir "$roots"
+      while read -r path; do
+        as_box ln -s "$path" "$roots/''${path#/nix/store/}"
+      done < ${closure}/store-paths
+    '';
+  };
+in
+pkgs.dockerTools.buildLayeredImage {
+  name = "ame-box";
+  # The init container runs /bin/ame-nix-seed. It stays out of the closure that it copies.
+  contents = contents ++ [ nixSeed ];
   extraCommands = ''
     mkdir -p tmp home etc
     chmod 1777 tmp

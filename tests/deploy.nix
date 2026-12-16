@@ -41,7 +41,7 @@ pkgs.testers.runNixOSTest {
     { config, ... }:
     {
       virtualisation = {
-        diskSize = 8192;
+        diskSize = 16384;
         memorySize = 4096;
         cores = 2;
       };
@@ -112,6 +112,9 @@ pkgs.testers.runNixOSTest {
             assert machine.succeed(f"k3s kubectl exec {pod} -- printenv AME_LOGIN").strip() == login
             machine.succeed(f"k3s kubectl exec {pod} -- test -f /etc/claude-code/managed-settings.json")
             machine.succeed(f"k3s kubectl exec {pod} -- claude --version")
+            # The init container seeded the box's own /nix volume, owned by the box user.
+            assert machine.succeed(f"k3s kubectl exec {pod} -c box -- stat -c %u /nix/store").strip() == "1000"
+            machine.succeed(f"k3s kubectl exec {pod} -c box -- nix --version")
 
     with subtest("Pod Security refuses a privileged hostPath pod in a box namespace"):
         pod = '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"escape"},"spec":{"containers":[{"name":"c","image":"x","securityContext":{"privileged":true},"volumeMounts":[{"name":"root","mountPath":"/host"}]}],"volumes":[{"name":"root","hostPath":{"path":"/"}}]}}'
