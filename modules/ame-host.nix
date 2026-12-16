@@ -1,11 +1,38 @@
 # The AME host: a single-node k3s server with Tailscale, a post-quantum-only sshd
 # and optional OIDC login for kubectl. Consumers (for example the homelab repo)
 # import this module and supply the host's hardware, secrets and identities.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.ame.host;
   oidc = cfg.oidc;
   apiserverArg = name: value: "--kube-apiserver-arg=${name}=${value}";
+
+  # Who did what, without request or response bodies, so the log holds no Secret values.
+  # Lease renewals are most of the traffic and say nothing about who touched the cluster.
+  auditPolicy = pkgs.writeText "ame-audit-policy.json" (
+    builtins.toJSON {
+      apiVersion = "audit.k8s.io/v1";
+      kind = "Policy";
+      omitStages = [ "RequestReceived" ];
+      rules = [
+        {
+          level = "None";
+          resources = [
+            {
+              group = "coordination.k8s.io";
+              resources = [ "leases" ];
+            }
+          ];
+        }
+        { level = "Metadata"; }
+      ];
+    }
+  );
 in
 {
   options.ame.host = {
@@ -15,6 +42,19 @@ in
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = "File with the k3s cluster token, for example a sops-nix secret path. Keeps the token out of the Nix store.";
+    };
+
+    auditLog = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Whether the API server logs who made each request, at metadata level, so a review can show that no box touched this cluster.";
+      };
+      path = lib.mkOption {
+        type = lib.types.str;
+        default = "/var/lib/rancher/k3s/server/logs/audit.log";
+        description = "The audit log file. The API server keeps 10 rotated files of 100 MB, for up to 30 days.";
+      };
     };
 
     oidc = {
@@ -72,6 +112,13 @@ in
       tokenFile = cfg.k3sTokenFile;
       extraFlags = [
         "--secrets-encryption"
+      ]
+      ++ lib.optionals cfg.auditLog.enable [
+        (apiserverArg "audit-policy-file" "${auditPolicy}")
+        (apiserverArg "audit-log-path" cfg.auditLog.path)
+        (apiserverArg "audit-log-maxage" "30")
+        (apiserverArg "audit-log-maxbackup" "10")
+        (apiserverArg "audit-log-maxsize" "100")
       ]
       ++ lib.optionals oidc.enable [
         (apiserverArg "oidc-issuer-url" oidc.issuerUrl)

@@ -78,14 +78,15 @@ pkgs.testers.runNixOSTest {
   nodes.machine =
     { config, ... }:
     {
+      # The host module, as ame0 and ame-stg run it, without OIDC.
+      imports = [ ../modules/ame-host.nix ];
+      ame.host.enable = true;
       virtualisation = {
         diskSize = 16384;
         memorySize = 4096;
         cores = 2;
       };
       services.k3s = {
-        enable = true;
-        role = "server";
         # The test has no network, so k3s starts from its bundled images.
         images = [ config.services.k3s.package.airgap-images ];
         extraFlags = [
@@ -148,7 +149,7 @@ pkgs.testers.runNixOSTest {
     with subtest("deploy imports the image and both boxes roll out"):
         out = machine.succeed("ame-deploy --dry-run")
         assert "would make a Tailscale auth key for box-user-a" in out, out
-        machine.succeed("ame-deploy --timeout 10m")
+        machine.succeed("ame-deploy --timeout 30m")
         machine.succeed("k3s ctr images ls -q | grep -xF docker.io/library/${ame.imageRef}")
 
     with subtest("each box runs its own stack"):
@@ -174,6 +175,11 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"k3s kubectl exec {pod} -c box -- cat /run/ame/github/token | grep -x ghs_fake_1", timeout=240)
         machine.fail("k3s kubectl -n u-user-b get secret github-token")
         machine.fail("k3s kubectl auth can-i --as oidc:user-a -n ame-system get pods")
+
+    with subtest("the API server's audit log names who made each request, without bodies"):
+        audit_log = "/var/lib/rancher/k3s/server/logs/audit.log"
+        machine.succeed(f"jq -s -e 'any(.[]; .user.username == \"system:serviceaccount:ame-system:github-token-minter\" and .objectRef.resource == \"secrets\")' {audit_log}")
+        machine.succeed(f"jq -s -e 'all(.[]; has(\"requestObject\") | not)' {audit_log}")
 
     with subtest("Pod Security refuses a privileged hostPath pod in a box namespace"):
         pod = '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"escape"},"spec":{"containers":[{"name":"c","image":"x","securityContext":{"privileged":true},"volumeMounts":[{"name":"root","mountPath":"/host"}]}],"volumes":[{"name":"root","hostPath":{"path":"/"}}]}}'

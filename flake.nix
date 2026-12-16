@@ -56,12 +56,36 @@
               "rancher-desktop"
             ];
           };
+          # ame-stg is an x86_64-linux VM. The `ame-stg` ssh host and kubectl context come from the box's credentials.
+          deployStaging = self.lib.mkDeploy {
+            pkgs = pkgsFor system;
+            ame = self.lib.mkAme (
+              import ./examples/staging
+              // {
+                pkgs = pkgsFor "x86_64-linux";
+                profile = "staging";
+              }
+            );
+            defaultFlags = [
+              "--load"
+              "k3s"
+              "--ssh"
+              "ame-stg"
+              "--context"
+              "ame-stg"
+            ];
+          };
         in
         {
           deploy = {
             type = "app";
             program = nixpkgs.lib.getExe deploy;
             meta.description = "Deploy the examples/demo boxes to Rancher Desktop";
+          };
+          deploy-staging = {
+            type = "app";
+            program = nixpkgs.lib.getExe deployStaging;
+            meta.description = "Deploy the examples/staging boxes to the staging host, ame-stg";
           };
         }
       );
