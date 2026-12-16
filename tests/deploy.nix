@@ -11,21 +11,16 @@ let
     example
     // {
       inherit pkgs;
-      profile = "staging";
-      # headscale on the test node. Pods reach the node on its own address.
+      # homelab, for the tailnet sidecar and the owner role. Remote Control retries without a login.
+      profile = "homelab";
+      # headscale on the test node. Pods reach the node on its own address, which user-a's
+      # example egress opens. user-b's sidecar needs it too.
       tailscaleLoginServer = "http://192.168.1.1:8080";
-      # The node's private address is outside the boxes' default egress.
-      extraBoxEgress = [
-        {
-          to = [ { ipBlock.cidr = "192.168.1.1/32"; } ];
-          ports = [
-            {
-              port = 8080;
-              protocol = "TCP";
-            }
-          ];
-        }
-      ];
+      identities = example.identities // {
+        user-b = example.identities.user-b // {
+          inherit (example.identities.user-a) egress;
+        };
+      };
     }
   );
   deploy = mkDeploy {
@@ -131,6 +126,15 @@ pkgs.testers.runNixOSTest {
         # The box container sees neither the key nor the node key.
         machine.fail(f"k3s kubectl exec {pod} -c box -- test -e /run/secrets/tailscale")
         machine.fail(f"k3s kubectl exec {pod} -c box -- test -e /var/lib/tailscale")
+
+    with subtest("the owner role works in the box but can't read Secrets or undo the isolation"):
+        can = lambda what: f"k3s kubectl auth can-i --as oidc:user-a -n u-user-a {what}"
+        for what in ["create pods --subresource=exec", "get pods --subresource=exec", "create pods --subresource=attach", "get pods --subresource=log", "delete pods", "get networkpolicies"]:
+            machine.succeed(can(what))
+        for what in ["get secrets", "list secrets", "create networkpolicies", "delete networkpolicies", "create rolebindings", "create serviceaccounts", "create pods"]:
+            machine.fail(can(what))
+        machine.fail("k3s kubectl auth can-i --as oidc:user-a -n u-user-b create pods --subresource=exec")
+        machine.succeed("k3s kubectl auth can-i --as oidc:bee -n u-user-b create pods --subresource=exec")
 
     with subtest("NetworkPolicy keeps a box away from the other box and the node"):
         pod = "-n u-user-a box-user-a-0"

@@ -54,6 +54,41 @@ in
       };
     };
 
+    egress = mkOption {
+      type = types.listOf (types.attrsOf types.anything);
+      default = [ ];
+      example = [
+        {
+          to = [ { ipBlock.cidr = "10.0.0.5/32"; } ];
+          ports = [
+            {
+              port = 22;
+              protocol = "TCP";
+            }
+          ];
+        }
+      ];
+      description = ''
+        NetworkPolicy egress rules for this identity's box only, for hosts on a private network such as a build machine.
+        Give every field the API server defaults, such as protocol, or each apply reports the box as configured.
+      '';
+    };
+
+    sshConfig = mkOption {
+      type = types.lines;
+      default = "";
+      description = ''
+        The box's system ssh_config, for example a Host block for a build machine.
+        Private keys come from the box-credentials Secret, mounted at /run/ame/credentials.
+      '';
+    };
+
+    sshKnownHosts = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = "Lines of the box's system ssh_known_hosts, so the first connection to a host needs no prompt.";
+    };
+
     credentialMode = mkOption {
       type = types.enum [ "subscription" ];
       default = "subscription";
