@@ -16,6 +16,11 @@ let
       # headscale on the test node. Pods reach the node on its own address, which user-a's
       # example egress opens. user-b's sidecar needs it too.
       tailscaleLoginServer = "http://192.168.1.1:8080";
+      # A fake GitHub API on the test node, for the token minter.
+      githubApp = {
+        appId = 7;
+        apiUrl = "http://192.168.1.1:8081";
+      };
       identities = example.identities // {
         user-b = example.identities.user-b // {
           inherit (example.identities.user-a) egress;
@@ -34,6 +39,39 @@ let
       headscale preauthkeys create --user "$user" --expiration 1h -o json | jq -r .key
     '';
   };
+  # Answers the App's token requests like GitHub, after it checks the JWT's issuer, and logs each request body.
+  fakeGitHub = pkgs.writers.writePython3 "fake-github" { flakeIgnore = [ "E501" ]; } ''
+    import base64
+    import json
+    import re
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            m = re.fullmatch(r"/app/installations/(\d+)/access_tokens", self.path)
+            auth = self.headers.get("Authorization", "")
+            parts = auth.removeprefix("Bearer ").split(".")
+            ok = m and auth.startswith("Bearer ") and len(parts) == 3
+            if ok:
+                payload = parts[1] + "=" * (-len(parts[1]) % 4)
+                ok = json.loads(base64.urlsafe_b64decode(payload))["iss"] == "7"
+            if not ok:
+                self.send_response(401)
+                self.end_headers()
+                return
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            with open("/tmp/github-requests", "ab") as f:
+                f.write(body + b"\n")
+            reply = json.dumps({"token": "ghs_fake_" + m.group(1)}).encode()
+            self.send_response(201)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(reply)
+
+
+    HTTPServer(("0.0.0.0", 8081), Handler).serve_forever()
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "ame-deploy";
@@ -86,10 +124,18 @@ pkgs.testers.runNixOSTest {
           };
         };
       };
-      networking.firewall.allowedTCPPorts = [ 8080 ];
+      networking.firewall.allowedTCPPorts = [
+        8080
+        8081
+      ];
+      systemd.services.fake-github = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig.ExecStart = fakeGitHub;
+      };
       environment.systemPackages = [
         deploy
         pkgs.jq
+        pkgs.openssl
       ];
     };
   testScript = ''
@@ -115,6 +161,19 @@ pkgs.testers.runNixOSTest {
             # The init container seeded the box's own /nix volume, owned by the box user.
             assert machine.succeed(f"k3s kubectl exec {pod} -c box -- stat -c %u /nix/store").strip() == "1000"
             machine.succeed(f"k3s kubectl exec {pod} -c box -- nix --version")
+
+    with subtest("the minter writes user-a's App token, and the box reads it"):
+        machine.succeed(
+            "openssl genrsa -out /tmp/app.pem 2048",
+            "k3s kubectl -n ame-system create secret generic github-app --from-file=private-key.pem=/tmp/app.pem",
+        )
+        machine.wait_until_succeeds("k3s kubectl -n u-user-a get secret github-token", timeout=180)
+        machine.succeed("jq -e 'select(.repositories == [\"ame\", \"km\"] and .permissions.contents == \"write\" and (.permissions | has(\"administration\") | not))' /tmp/github-requests")
+        # A Secret volume catches up within about two minutes.
+        pod = "-n u-user-a box-user-a-0"
+        machine.wait_until_succeeds(f"k3s kubectl exec {pod} -c box -- cat /run/ame/github/token | grep -x ghs_fake_1", timeout=240)
+        machine.fail("k3s kubectl -n u-user-b get secret github-token")
+        machine.fail("k3s kubectl auth can-i --as oidc:user-a -n ame-system get pods")
 
     with subtest("Pod Security refuses a privileged hostPath pod in a box namespace"):
         pod = '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"escape"},"spec":{"containers":[{"name":"c","image":"x","securityContext":{"privileged":true},"volumeMounts":[{"name":"root","mountPath":"/host"}]}],"volumes":[{"name":"root","hostPath":{"path":"/"}}]}}'

@@ -43,6 +43,10 @@ in
   oidcUsernamePrefix ? "oidc:",
   # The tailnet's control server, for example a headscale URL. null means Tailscale's own.
   tailscaleLoginServer ? null,
+  # The GitHub App that boxes push through: { appId; apiUrl ? "https://api.github.com"; }.
+  # Its private key goes in the Secret github-app, key private-key.pem, in the ame-system namespace.
+  # null gives no box a GitHub token.
+  githubApp ? null,
 }:
 let
   profileConfig =
@@ -75,6 +79,9 @@ let
 
   runTrailers = import ./run-trailers.nix { inherit pkgs; };
   mergeGuard = import ./merge-guard.nix { inherit pkgs; };
+  github = import ./github-app.nix { inherit pkgs; };
+
+  tokenBoxes = lib.filter (id: id.github.installationId != null) (lib.attrValues ids);
 
   mkStack =
     id:
@@ -101,6 +108,8 @@ let
                 user = {
                   inherit (id.git) name email;
                 };
+                # The App token, read fresh on each call. Boxes hold no person's GitHub login.
+                credential."https://github.com".helper = lib.getExe github.credentialHelper;
                 # A config hook runs alongside each repository's own hooks.
                 hook.ame-run-trailers = {
                   event = "prepare-commit-msg";
@@ -226,6 +235,15 @@ let
                   defaultMode = 292; # 0444
                 };
               }
+              {
+                # Written by the token minter. Optional, so the box starts before the first token.
+                name = "github-token";
+                secret = {
+                  secretName = "github-token";
+                  optional = true;
+                  defaultMode = 292; # 0444
+                };
+              }
             ]
             ++ lib.optional profileConfig.tailscale {
               name = "tailscale-auth";
@@ -255,18 +273,23 @@ let
                 image = imageRef;
                 # No registry: the deploy step loads the image into the node.
                 imagePullPolicy = "IfNotPresent";
-                env = lib.mapAttrsToList lib.nameValuePair {
-                  AME_LOGIN = id.login;
-                  AME_PROFILE = profile;
-                  AME_STACK = "${stack}";
-                  # The store hash identifies the exact stack, for the AME-Stack commit trailer.
-                  AME_STACK_HASH = builtins.substring 0 32 (baseNameOf "${stack}");
-                  AME_CREDENTIAL_MODE = id.credentialMode;
-                  AME_REMOTE_CONTROL = lib.boolToString profileConfig.remoteControl;
-                  # The image is read-only, so Claude Code upgrades by rebuild.
-                  DISABLE_AUTOUPDATER = "1";
-                  HOME = "/home/${id.login}";
-                };
+                env = lib.mapAttrsToList lib.nameValuePair (
+                  {
+                    AME_LOGIN = id.login;
+                    AME_PROFILE = profile;
+                    AME_STACK = "${stack}";
+                    # The store hash identifies the exact stack, for the AME-Stack commit trailer.
+                    AME_STACK_HASH = builtins.substring 0 32 (baseNameOf "${stack}");
+                    AME_CREDENTIAL_MODE = id.credentialMode;
+                    AME_REMOTE_CONTROL = lib.boolToString profileConfig.remoteControl;
+                    # The image is read-only, so Claude Code upgrades by rebuild.
+                    DISABLE_AUTOUPDATER = "1";
+                    HOME = "/home/${id.login}";
+                  }
+                  // lib.optionalAttrs (id.kmRepo != null) {
+                    AME_KM_REPO = id.kmRepo;
+                  }
+                );
                 ports = [
                   {
                     name = "ssh";
@@ -285,6 +308,11 @@ let
                   {
                     name = "credentials";
                     mountPath = "/run/ame/credentials";
+                    readOnly = true;
+                  }
+                  {
+                    name = "github-token";
+                    mountPath = dirOf github.tokenFile;
                     readOnly = true;
                   }
                 ];
@@ -420,6 +448,53 @@ let
         };
       }
     ]
+    # The minter may write this namespace's github-token Secret and nothing else here.
+    # Create can't be limited to one name, so the minter can create other Secrets, but not read them.
+    ++ lib.optionals (id.github.installationId != null) [
+      {
+        apiVersion = "rbac.authorization.k8s.io/v1";
+        kind = "Role";
+        metadata = meta // {
+          name = "github-token-minter";
+        };
+        rules = [
+          {
+            apiGroups = [ "" ];
+            resources = [ "secrets" ];
+            verbs = [ "create" ];
+          }
+          {
+            apiGroups = [ "" ];
+            resources = [ "secrets" ];
+            resourceNames = [ "github-token" ];
+            verbs = [
+              "get"
+              "patch"
+              "update"
+            ];
+          }
+        ];
+      }
+      {
+        apiVersion = "rbac.authorization.k8s.io/v1";
+        kind = "RoleBinding";
+        metadata = meta // {
+          name = "github-token-minter";
+        };
+        roleRef = {
+          apiGroup = "rbac.authorization.k8s.io";
+          kind = "Role";
+          name = "github-token-minter";
+        };
+        subjects = [
+          {
+            kind = "ServiceAccount";
+            name = "github-token-minter";
+            namespace = systemNamespace;
+          }
+        ];
+      }
+    ]
     ++ lib.optional profileConfig.oidc {
       apiVersion = "rbac.authorization.k8s.io/v1";
       kind = "RoleBinding";
@@ -505,8 +580,125 @@ let
     ];
   };
 
+  systemNamespace = "ame-system";
+
+  # The token minter holds the App's private key, in a namespace that no box owner is bound in.
+  minterManifests =
+    let
+      labels = {
+        "app.kubernetes.io/name" = "ame-github-token-minter";
+      };
+      meta = {
+        name = "github-token-minter";
+        namespace = systemNamespace;
+        inherit labels;
+      };
+    in
+    [
+      {
+        apiVersion = "v1";
+        kind = "Namespace";
+        metadata = {
+          name = systemNamespace;
+          labels."pod-security.kubernetes.io/enforce" = "restricted";
+        };
+      }
+      {
+        apiVersion = "v1";
+        kind = "ServiceAccount";
+        metadata = meta;
+      }
+      {
+        # Nothing connects to the minter.
+        apiVersion = "networking.k8s.io/v1";
+        kind = "NetworkPolicy";
+        metadata = meta // {
+          name = "deny-ingress";
+        };
+        spec = {
+          podSelector = { };
+          policyTypes = [ "Ingress" ];
+        };
+      }
+      {
+        apiVersion = "apps/v1";
+        kind = "Deployment";
+        metadata = meta;
+        spec = {
+          replicas = 1;
+          selector.matchLabels = labels;
+          template = {
+            metadata.labels = labels;
+            spec = {
+              serviceAccountName = "github-token-minter";
+              securityContext = {
+                runAsNonRoot = true;
+                runAsUser = 65534;
+                runAsGroup = 65534;
+                # Makes the key file readable by the minter's group, and no one else.
+                fsGroup = 65534;
+                seccompProfile.type = "RuntimeDefault";
+              };
+              containers = [
+                {
+                  name = "minter";
+                  image = imageRef;
+                  imagePullPolicy = "IfNotPresent";
+                  command = [ "/bin/ame-github-token-minter" ];
+                  env = lib.mapAttrsToList lib.nameValuePair {
+                    AME_GITHUB_APP_ID = toString githubApp.appId;
+                    AME_GITHUB_API_URL = githubApp.apiUrl or "https://api.github.com";
+                    AME_GITHUB_APP_KEY_FILE = "/run/secrets/github-app/private-key.pem";
+                    AME_GITHUB_BOXES = builtins.toJSON (
+                      map (id: {
+                        namespace = "u-${id.login}";
+                        installation = id.github.installationId;
+                        inherit (id.github) repositories;
+                      }) tokenBoxes
+                    );
+                    HOME = "/tmp";
+                  };
+                  securityContext = {
+                    allowPrivilegeEscalation = false;
+                    capabilities.drop = [ "ALL" ];
+                  };
+                  volumeMounts = [
+                    {
+                      name = "github-app";
+                      mountPath = "/run/secrets/github-app";
+                      readOnly = true;
+                    }
+                  ];
+                }
+              ];
+              volumes = [
+                {
+                  name = "github-app";
+                  # Optional, so the minter starts before the key exists. It retries until it can mint.
+                  secret = {
+                    secretName = "github-app";
+                    optional = true;
+                    defaultMode = 288; # 0440
+                  };
+                }
+              ];
+            };
+          };
+        };
+      }
+    ];
+
   manifests =
-    lib.optional profileConfig.oidc boxOwnerRole ++ lib.concatMap boxManifests (lib.attrValues ids);
+    lib.optional profileConfig.oidc boxOwnerRole
+    ++ lib.optionals (tokenBoxes != [ ]) (
+      if githubApp == null then
+        throw "ame: identities ${
+          lib.concatMapStringsSep ", " (id: id.login) tokenBoxes
+        } set github.installationId, so mkAme needs githubApp."
+      else
+        minterManifests
+    )
+    ++ lib.concatMap boxManifests (lib.attrValues ids);
 in
 {
   inherit

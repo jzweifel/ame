@@ -9,6 +9,7 @@ let
     // {
       inherit pkgs;
       profile = "staging";
+      githubApp.appId = 7;
       identities = example.identities // {
         user-a = example.identities.user-a // {
           sshKeys = [ keys.snakeOilEd25519PublicKey ];
@@ -56,6 +57,9 @@ pkgs.testers.runNixOSTest {
       "docker volume create home",
       "docker volume create nix",
       "mkdir -p /creds && echo 'apiVersion: v1' > /creds/kubeconfig",
+      "mkdir -p /github && echo -n ghs_first > /github/token",
+      # A gh login left from before the App.
+      "docker run --rm -v home:/home/user-a --entrypoint /bin/sh ${ame.imageRef} -c 'mkdir -p /home/user-a/.config/gh && echo oauth > /home/user-a/.config/gh/hosts.yml && chown -R 1000:1000 /home/user-a'",
     )
 
     # extra comes after the bundle's env, so it overrides it: docker keeps the last -e for a name.
@@ -64,7 +68,7 @@ pkgs.testers.runNixOSTest {
         # As the StatefulSet's init container does. Docker would copy the image's /nix into an empty volume, so seed it first.
         machine.succeed("docker run --rm -v nix:/mnt/nix --entrypoint /bin/ame-nix-seed ${ame.imageRef}")
         machine.succeed(
-            "docker run -d --name box -p 2222:22 -v home:/home/user-a -v nix:/nix -v /creds:/run/ame/credentials:ro "
+            "docker run -d --name box -p 2222:22 -v home:/home/user-a -v nix:/nix -v /creds:/run/ame/credentials:ro -v /github:/run/ame/github:ro "
             + " ".join(env) + f" {extra} ${ame.imageRef}"
         )
         machine.wait_until_succeeds(f"{ssh} true", timeout=60)
@@ -97,6 +101,18 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"{ssh} nix-store --gc")
         machine.succeed(f"{ssh} claude --version")
         machine.succeed(f"{ssh} 'nix-store --verify-path $(readlink -f $(command -v claude))'")
+
+    with subtest("gh and git use the current App token, and no gh login survives a start"):
+        machine.fail(f"{ssh} test -e .config/gh/hosts.yml")
+        # No network here, so the knowledge repo clone keeps retrying in its own window.
+        machine.succeed(f"{ssh} tmux list-windows -t main | grep km-clone")
+        assert machine.succeed(f"{ssh} gh auth token").strip() == "ghs_first"
+        fill = f"{ssh} 'printf \"protocol=https\\nhost=github.com\\n\" | git credential fill'"
+        assert "password=ghs_first" in machine.succeed(fill)
+        # The minter rewrites the file. The next call sees the new token without a restart.
+        machine.succeed("echo -n ghs_second > /github/token")
+        assert machine.succeed(f"{ssh} gh auth token").strip() == "ghs_second"
+        assert "password=ghs_second" in machine.succeed(fill)
 
     with subtest("Claude Code sees the managed and user scopes"):
         machine.succeed(f"{ssh} test -f /etc/claude-code/managed-settings.json")

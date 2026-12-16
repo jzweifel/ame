@@ -9,6 +9,7 @@ let
       // {
         inherit pkgs profile;
         tailscaleLoginServer = "https://hs.example.com";
+        githubApp.appId = 7;
       }
     );
   homelab = ame "homelab";
@@ -25,6 +26,7 @@ let
       // {
         inherit pkgs layers;
         profile = "homelab";
+        githubApp.appId = 7;
       }
     );
 in
@@ -40,6 +42,15 @@ assert fails
     }
   )).stacks.user-a.drvPath;
 assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
+# An identity with an App installation needs the App.
+assert fails
+  (mkAme (
+    example
+    // {
+      inherit pkgs;
+      profile = "homelab";
+    }
+  )).manifests;
 {
   mk-ame =
     pkgs.runCommand "check-mk-ame"
@@ -120,8 +131,20 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         test ! -e $b/user/CLAUDE.md
         check $b/managed/managed-settings.json '.permissions | has("allow") | not'
 
-        # Bundle: the owner role, then five objects per identity on homelab. No RBAC without OIDC.
-        check $bundle '.kind == "List" and (.items | length) == 11'
+        # Bundle: the owner role, the minter's four objects, five objects per identity on homelab,
+        # and the minter's Role and RoleBinding for user-a. No owner RBAC without OIDC.
+        check $bundle '.kind == "List" and (.items | length) == 17'
+
+        # The App token: the minter lives outside the box namespaces and writes only user-a's token.
+        check $bundle '.items[] | select(.kind == "Namespace" and .metadata.name == "ame-system") | .metadata.labels."pod-security.kubernetes.io/enforce" == "restricted"'
+        minter='.items[] | select(.kind == "Deployment" and .metadata.name == "github-token-minter") | .spec.template.spec.containers[0]'
+        check $bundle "$minter | .command == [\"/bin/ame-github-token-minter\"]"
+        check $bundle "$minter | .env | from_entries | .AME_GITHUB_APP_ID == \"7\" and (.AME_GITHUB_BOXES | fromjson) == [{namespace: \"u-user-a\", installation: 1, repositories: [\"ame\", \"km\"]}]"
+        check $bundle '[.items[] | select(.kind == "Role" and .metadata.name == "github-token-minter") | .metadata.namespace] == ["u-user-a"]'
+        check $bundle '.items[] | select(.kind == "Role" and .metadata.name == "github-token-minter") | [.rules[] | select(.verbs | index("get")) | .resourceNames] == [["github-token"]]'
+        check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.name == "github-token-minter") | .subjects[0] == {kind: "ServiceAccount", name: "github-token-minter", namespace: "ame-system"}'
+        check $bundle '[.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_KM_REPO] == ["https://github.com/user-a/km.git", null]'
+        grep -q 'helper = "/nix/store/.*/bin/ame-git-credential"' $a/etc/gitconfig
         grep -q "Host builder" $a/etc/ssh/ssh_config
         grep -q "ExampleHostKeyForTestsOnly" $a/etc/ssh/ssh_known_hosts
         test ! -s $b/etc/ssh/ssh_config
@@ -137,7 +160,7 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         check $bundle "[$role | .rules[] | .resources[] | select(. == \"secrets\" or . == \"roles\" or . == \"rolebindings\" or . == \"serviceaccounts\")] == []"
         check $bundle "[$role | .rules[] | select(.resources | index(\"networkpolicies\")) | .verbs[]] | sort == [\"get\",\"list\",\"watch\"]"
         check $bundle "$role | any(.rules[]; (.resources | index(\"pods/exec\")) and (.verbs | sort) == [\"create\",\"get\"])"
-        check $bundle '[.items[] | select(.kind == "RoleBinding") | .roleRef.name] == ["ame-box-owner","ame-box-owner"]'
+        check $bundle '[.items[] | select(.kind == "RoleBinding" and .roleRef.kind == "ClusterRole") | .roleRef.name] == ["ame-box-owner","ame-box-owner"]'
 
         # Per-identity egress: user-a's box reaches its build machine, user-b's doesn't.
         check $bundle '.items[] | select(.kind == "NetworkPolicy" and .metadata.namespace == "u-user-a") | .spec.egress[2].to[0].ipBlock.cidr == "192.168.1.1/32"'
@@ -145,20 +168,20 @@ assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
         # Credentials reach the box container only, read-only.
         check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.volumes[0].secret.secretName == "box-credentials"'
         check $bundle '[.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[1].volumeMounts // [] | map(.name) | index("credentials")] == [null, null]'
-        check $bundle '[.items[] | select(.kind == "NetworkPolicy") | .spec.egress[1].to[0].ipBlock.except | index("10.0.0.0/8")] == [0, 0]'
-        check $bundle '[.items[] | select(.kind == "Namespace") | .metadata.name] | sort == ["u-user-a","u-user-b"]'
-        check $bundle '[.items[] | select(.kind == "Namespace") | .metadata.labels."pod-security.kubernetes.io/enforce"] == ["baseline","baseline"]'
+        check $bundle '[.items[] | select(.kind == "NetworkPolicy" and (.metadata.namespace | startswith("u-"))) | .spec.egress[1].to[0].ipBlock.except | index("10.0.0.0/8")] == [0, 0]'
+        check $bundle '[.items[] | select(.kind == "Namespace") | .metadata.name] | sort == ["ame-system","u-user-a","u-user-b"]'
+        check $bundle '[.items[] | select(.kind == "Namespace" and (.metadata.name | startswith("u-"))) | .metadata.labels."pod-security.kubernetes.io/enforce"] == ["baseline","baseline"]'
         check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-a") | .subjects[0].name == "oidc:user-a"'
         check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.namespace == "u-user-b") | .subjects[0].name == "oidc:bee"'
         # The Tailscale sidecar, with the auth key and node key out of the box container.
         sidecar='.items[] | select(.kind == "StatefulSet" and .metadata.name == "box-user-a") | .spec.template.spec.containers[1]'
         check $bundle "$sidecar | .name == \"tailscale\" and .command == [\"/bin/ame-tailscale\"]"
         check $bundle "$sidecar | .env | from_entries | .AME_LOGIN == \"user-a\" and .AME_TAILSCALE_LOGIN_SERVER == \"https://hs.example.com\""
-        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].volumeMounts | map(.name) == ["home", "nix", "credentials"]'
+        check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].volumeMounts | map(.name) == ["home", "nix", "credentials", "github-token"]'
         check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.volumeClaimTemplates | map(.metadata.name) == ["home", "nix", "tailscale-state"]'
         check $bundle ".items[] | select(.kind == \"StatefulSet\" and .metadata.name == \"box-user-a\") | .spec.template.spec.containers[0].env | from_entries | .AME_STACK == \"$a\" and .AME_REMOTE_CONTROL == \"true\""
         check $bundle "[.items[] | select(.kind == \"StatefulSet\") | .spec.template.spec.containers[0].image] == [\"$imageRef\", \"$imageRef\"]"
-        check $staging '[.items[] | select(.kind == "RoleBinding" or .kind == "ClusterRole")] | length == 0'
+        check $staging '[.items[] | select(.kind == "ClusterRole" or (.kind == "RoleBinding" and .roleRef.kind == "ClusterRole"))] | length == 0'
         # Staging boxes stay off the tailnet: fake identities must not join the owner's tailnet.
         check $staging '.items[] | select(.kind == "StatefulSet") | (.spec.template.spec.containers | length) == 1 and (.spec.volumeClaimTemplates | length) == 2'
         check $staging '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_REMOTE_CONTROL == "false"'
