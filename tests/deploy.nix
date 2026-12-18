@@ -223,6 +223,17 @@ pkgs.testers.runNixOSTest {
         machine.fail("k3s kubectl auth can-i --as oidc:user-a -n u-user-b create pods --subresource=exec")
         machine.succeed("k3s kubectl auth can-i --as oidc:bee -n u-user-b create pods --subresource=exec")
 
+    with subtest("the owner's exec and attach reach the box container, not the Tailscale sidecar"):
+        pod = "-n u-user-a box-user-a-0"
+        machine.succeed(f"k3s kubectl --as oidc:user-a exec {pod} -c box -- sh -c :")
+        machine.succeed(f"k3s kubectl --as oidc:user-a exec {pod} -- sh -c :")
+        out = machine.fail(f"k3s kubectl --as oidc:user-a exec {pod} -c tailscale -- sh -c : 2>&1")
+        assert "exec and attach reach only the box container" in out, out
+        out = machine.fail(f"timeout 30 k3s kubectl --as oidc:user-a attach {pod} -c tailscale 2>&1")
+        assert "exec and attach reach only the box container" in out, out
+        # cluster-admin keeps full access.
+        machine.succeed(f"k3s kubectl exec {pod} -c tailscale -- sh -c :")
+
     with subtest("NetworkPolicy keeps a box away from the other box and the node"):
         pod = "-n u-user-a box-user-a-0"
         other = machine.succeed("k3s kubectl -n u-user-b get pod box-user-b-0 -o jsonpath='{.status.podIP}'").strip()
