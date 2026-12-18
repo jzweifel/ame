@@ -212,6 +212,8 @@ assert fails
 
         # The km skill ships in the team layer, and the KM hook runs at session start.
         test -f $a/managed/.claude/skills/km/SKILL.md
+        test -f $a/managed/.claude/skills/handoff/SKILL.md
+        test -f $a/managed/.claude/skills/resume/SKILL.md
         grep -q "km skill" $a/managed/CLAUDE.md
         kmhook=$(jq -r '.hooks.SessionStart[0].hooks[1].command' $a/managed/managed-settings.json)
         # With KM off it says nothing. With a broken ~/km it names the problem, and it never fails the session.

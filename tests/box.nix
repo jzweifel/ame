@@ -64,6 +64,25 @@ let
     grep -q "sha: $(git -C repo rev-parse HEAD)" "$rec"
     [[ $(git -C ~/km log -1 --format=%s) == "Record run $run" ]]
   '';
+  # Runs in the box over SSH: one run hands off with the handoff skill's helper, and a
+  # second run reads the note and records a reject, as the resume skill does.
+  handoff = pkgs.writeText "handoff.sh" ''
+    set -euo pipefail
+    test -f /etc/claude-code/.claude/skills/handoff/SKILL.md
+    test -f /etc/claude-code/.claude/skills/resume/SKILL.md
+    charter=37-handoff-resume
+    if [[ ''${AME_KM_MODE:-} == off ]]; then
+      AME_RUN=r1 ame-handoff context $charter && exit 1
+      [[ $? == 5 ]]
+      exit 0
+    fi
+    sed 's/^state: ""/state: Built the skills/; s/^next_move: ""/next_move: Run the box test/' ~/km/templates/handoff.md |
+      AME_RUN=r1 ame-handoff note $charter
+    grep -q 'next_move: Run the box test' <<< "$(AME_RUN=r2 ame-handoff context $charter)"
+    AME_RUN=r2 ame-handoff verdict $charter 1 reject --gap 'Missed the failing test'
+    grep -qx 'verdict: reject' ~/km/handoffs/$charter/1-r1.verdict-r2.yaml
+    [[ $(git -C ~/km log -1 --format=%B | grep '^AME-Run:') == 'AME-Run: r2' ]]
+  '';
   dockerEnv = pkgs.writeText "docker-env.jq" ''
     .items[]
     | select(.kind == "StatefulSet" and .metadata.name == "box-user-a")
@@ -190,6 +209,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"{ssh} 'AME_RUN=r1 ame-km write runs/r1.md <<< x; test $? -eq 5'")
         assert machine.succeed(kmhook).strip() == ""
         machine.succeed(f"ssh {ssh_args} bash -s < ${runCapture}")
+        machine.succeed(f"ssh {ssh_args} bash -s < ${handoff}")
 
     with subtest("KM local: ~/km comes from the template, ame-km commits without a remote, and a run leaves a redacted record"):
         machine.succeed("docker rm -f box")
@@ -207,17 +227,18 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"{ssh} 'ame-km status | grep -q \"local, not backed up\"'")
         assert machine.succeed(kmhook).strip() == ""
         machine.succeed(f"ssh {ssh_args} bash -s < ${runCapture}")
+        machine.succeed(f"ssh {ssh_args} bash -s < ${handoff}")
 
     with subtest("a box never touches an existing ~/km, whatever the mode"):
         machine.succeed("docker rm -f box")
         start("-e AME_KM_MODE=off -e AME_KM_REPO=")
-        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "3"
+        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "5"
         machine.succeed(f"{ssh} 'ame-km status; test $? -eq 5'")
         machine.succeed("docker rm -f box")
         # Git mode with a local ~/km: no clone, and the hook tells the session to adopt.
         start()
         machine.fail(f"{ssh} tmux list-windows -t main | grep km-clone")
-        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "3"
+        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "5"
         assert "ame-km adopt" in machine.succeed(kmhook)
 
     # Remote Control can't sign in here, so check where it runs: a home directory's trust is never saved.
