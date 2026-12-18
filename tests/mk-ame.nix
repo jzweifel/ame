@@ -163,7 +163,7 @@ assert fails
         check $bundle '[.items[] | select(.kind == "RoleBinding" and .roleRef.kind == "ClusterRole") | .roleRef.name] == ["ame-box-owner","ame-box-owner"]'
         # Exec and attach reach only the box container, for everyone but cluster-admin, in box namespaces only.
         vap='.items[] | select(.kind == "ValidatingAdmissionPolicy")'
-        check $bundle "$vap | .spec.matchConstraints.resourceRules == [{apiGroups: [\"\"], apiVersions: [\"v1\"], operations: [\"CONNECT\"], resources: [\"pods/exec\", \"pods/attach\"]}]"
+        check $bundle "$vap | .spec.matchConstraints.resourceRules == [{apiGroups: [\"\"], apiVersions: [\"v1\"], operations: [\"CONNECT\"], resources: [\"pods/exec\", \"pods/attach\"], scope: \"*\"}]"
         check $bundle "$vap | .spec.matchConstraints.namespaceSelector.matchLabels == {\"app.kubernetes.io/name\": \"ame-box\"}"
         check $bundle "$vap | .spec.failurePolicy == \"Fail\" and .spec.validations[0].expression == \"has(object.container) && object.container == 'box'\""
         check $bundle "[$vap | .spec.matchConditions[].expression] == [\"!('system:masters' in request.userInfo.groups)\"]"

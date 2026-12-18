@@ -606,6 +606,8 @@ let
                   "pods/exec"
                   "pods/attach"
                 ];
+                # The server's default. Without it, each apply sees a changed list and reports the policy configured.
+                scope = "*";
               }
             ];
           };
