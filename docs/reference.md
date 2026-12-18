@@ -1,0 +1,167 @@
+# AME reference
+
+The flake outputs, the `lib.mkAme` and `lib.mkDeploy` interfaces, and what a box does when it starts. For a tour, start with the [README](../README.md) and the [guides](guides/).
+
+## Flake outputs
+
+| Output | What it is |
+|---|---|
+| `nixosModules.ame-host` | The AME host: a single-node k3s server with secrets encryption and an API audit log, Tailscale 1.106 or later, an sshd that offers only ML-KEM key exchange, and optional OIDC login for kubectl |
+| `nixosConfigurations.example-host` | A minimal host that uses `ame-host`, so `nix flake check` evaluates the module |
+| `lib.mkAme` | The layer engine: merges each identity's layers, renders them for Claude Code, and builds the Kubernetes manifest bundle |
+| `checks.<system>.mk-ame` | Builds `lib.mkAme` on the fake stack in `examples/stack` and tests the result |
+| `lib.mkDeploy` | The deploy command for a `lib.mkAme` result: loads the box image, applies Secrets from sops files and the bundle, and waits for the boxes |
+| `checks.<system>.box` | A NixOS VM test that runs a box from the fake stack in Docker and checks it over SSH |
+| `checks.<system>.deploy` | A NixOS VM test that deploys the fake stack to a single-node k3s and checks that both boxes come up |
+| `apps.<system>.deploy` | Deploys the fake identities in `examples/demo` to Rancher Desktop with the `demo` profile. See [Try AME on a laptop](guides/try-it-on-a-laptop.md) |
+| `apps.<system>.deploy-staging` | Deploys the fake identities in `examples/staging` to the staging host, `ame-stg`, with the `staging` profile. It runs in a box that holds the staging credentials |
+| `skills/ame-dev` | The skill that box agents follow to change AME: build on the builder, deploy to `ame-stg`, open a draft PR |
+
+The checks exist only for `x86_64-linux` and `aarch64-linux`, because the box image is Linux only. On a Mac, run them through a Linux remote builder.
+
+## Build a stack with `lib.mkAme`
+
+```nix
+ame.lib.mkAme {
+  # The cluster's architecture. The box image carries Claude Code, which is unfree.
+  pkgs = import nixpkgs {
+    system = "x86_64-linux";
+    config.allowUnfreePredicate = p: nixpkgs.lib.getName p == "claude-code";
+  };
+  profile = "homelab"; # or "staging" or "demo"
+  identities.user-a = {
+    git = { name = "User A"; email = "user-a@example.com"; };
+    sshKeys = [ "ssh-ed25519 ..." ];
+    layers = { orgs = [ "eng" ]; teams = [ "ame" ]; };
+    # Optional. Only this identity's box gets these.
+    egress = [ { to = [ { ipBlock.cidr = "10.0.0.5/32"; } ]; ports = [ { port = 22; protocol = "TCP"; } ]; } ];
+    nixBuilders = [ "ssh-ng://nix-remote@10.0.0.5 x86_64-linux /run/ame/credentials/builder-key 4 1 kvm - <host key>" ];
+    sshConfig = "Host ame-stg\n  HostName 10.0.0.6\n  User deployer\n  IdentityFile /run/ame/credentials/ame-stg-key\n";
+    sshKnownHosts = [ "10.0.0.5 ssh-ed25519 ..." ];
+    github = { installationId = 12345; repositories = [ "ame" "km" ]; };
+    kmRepo = "https://github.com/user-a/km.git";
+  };
+  # Needed when an identity sets github.installationId.
+  githubApp.appId = 67890;
+  layers = {
+    company = ./layers/company.nix;
+    org.eng = ./layers/org/eng.nix;
+    team.ame = ./layers/team/ame.nix;
+    personal.user-a = ./layers/personal/user-a.nix;
+  };
+}
+```
+
+Each layer is a Nix module with the options in [lib/layer.nix](../lib/layer.nix): `packages`, `skills`, `mcpServers`, `permissions`, `instructions`, `allowedModels`, `git` and `harness`. Lists add up across layers. An upper layer uses `lib.mkForce` where a lower layer must not win.
+
+The result has these attributes:
+
+| Attribute | What it is |
+|---|---|
+| `stacks.<login>` | A store path per identity. `managed/` mirrors `/etc/claude-code` (company, org and team layers), `user/` mirrors `~/.claude` (personal layer), `user-mcp.json` holds personal MCP servers, `etc/` holds `gitconfig`, `nix/nix.conf` and the ssh files, and `env/` holds the packages |
+| `bundle` | One JSON `List` for `kubectl apply -f`: per identity a Namespace `u-<login>`, a Service and a StatefulSet `box-<login>` with a home PVC and a nix PVC on local-path, and a NetworkPolicy. On `homelab`, a ClusterRole `ame-box-owner` and a RoleBinding that gives it to `oidc:<oidcUser>` in its namespace (`oidcUser` defaults to the login). With `githubApp`, the token minter in `ame-system` and its Role in each namespace that gets a token |
+| `manifests` | The same objects as a Nix list |
+| `image` | The box image as a Docker archive. It holds every identity's stack, so all boxes run the same image |
+| `imageRef` | `ame-box:<tag>`, the name the StatefulSets use. The tag is a hash of the image's inputs, so a change to any stack rolls the boxes |
+
+| Profile | OIDC RoleBinding | Remote Control | Tailscale sidecar |
+|---|---|---|---|
+| `homelab` | Yes | On | Yes |
+| `staging` | No | Off | No |
+| `demo` | No | On | No |
+
+## The box
+
+There is no registry: the deploy step loads `image` into the node, and the StatefulSets use `imagePullPolicy: IfNotPresent`. The container starts as root, under `tini`, and the entrypoint does this:
+
+1. It adds the identity as uid 1000 and gives it the home volume.
+2. It links `/etc/claude-code` to the stack's managed scope.
+3. It copies the personal layer's `settings.json` and `CLAUDE.md` into `~/.claude`, links its skills, and merges its MCP servers into `~/.claude.json`. The layer owns these paths, so edits made in the box last until the next restart. MCP servers that the user added stay.
+4. It keeps the SSH host key on the home volume, so the key stays the same across restarts.
+5. It starts a tmux session `main` as the identity. If Remote Control is on, a `remote-control` window runs `claude remote-control --spawn worktree --name box-<login>` in `~/work` and restarts it when it exits. Claude Code never saves trust for a home directory, so Remote Control runs in `~/work`. Answer its trust prompt one time for each box, and the answer stays on the home volume. Worktree mode needs a git repository, so if `~/work` has no commit yet, the entrypoint runs `git init` there and makes one empty commit. Files already in `~/work` stay as they are.
+6. It runs sshd, which offers only ML-KEM key exchange and takes keys only from the stack's `authorized_keys`. Sessions get the stack's packages on `PATH`, the stack's gitconfig and the pod's `AME_*` variables. An SSH login opens a bash shell, not tmux. Run `tmux attach -t main` to reach the `main` session and its `remote-control` window.
+
+Before the box starts, an init container copies the image's closure to the box's `nix` volume and registers it, as the box user. The box mounts that volume at `/nix`, so it runs single-user Nix and keeps its store across image updates. With `nixBuilders` set, `nix.conf` sends every build to the builders.
+
+The box mounts the Secret `box-credentials`, if it exists, at `/run/ame/credentials`. If it holds `kubeconfig`, sessions get `KUBECONFIG`. The identity's `sshConfig` and `sshKnownHosts` become the system ssh files, and they name keys in that folder. The deploy's `secrets` files usually create `box-credentials`.
+
+With `githubApp`, a minter in the `ame-system` namespace holds the App's private key, from the Secret `github-app`. Every 30 minutes it mints a token for each identity's `github.repositories` and writes it to the Secret `github-token` in the box namespace. In the box, `gh` and git read `/run/ame/github/token` on each call. The entrypoint deletes `~/.config/gh/hosts.yml` on every start, so no person's `gh` login stays in a box. If `kmRepo` is set, a `km-clone` window clones it to `~/km` once the token works.
+
+On `homelab`, a second container `tailscale` puts the box on the tailnet as `box-<login>`. It runs Tailscale in userspace mode, which hands inbound connections to sshd over the pod's loopback. It logs in one time with the key `authkey` from the Secret `tailscale-auth` in the box's namespace, and waits until that Secret exists. The node key stays on the pod's `tailscale-state` volume. The box container mounts neither. Pass `tailscaleLoginServer` to `lib.mkAme` for a control server other than Tailscale's own, such as headscale.
+
+Company, org and team MCP servers must be remote (`http` or `sse`), because Claude Code's `managedMcpServers` takes only remote servers. A personal layer can add any server.
+
+## Deploy with `lib.mkDeploy`
+
+`lib.mkDeploy` builds a command that puts a `lib.mkAme` result on a cluster. Build it with the nixpkgs of the machine that runs the deploy, which can differ from the cluster's: a Mac deploys an `x86_64-linux` stack through its Linux builder.
+
+```nix
+apps.aarch64-darwin.deploy = {
+  type = "app";
+  program = nixpkgs.lib.getExe (ame.lib.mkDeploy {
+    pkgs = nixpkgs.legacyPackages.aarch64-darwin;
+    ame = myAme; # the lib.mkAme result
+    # Prints a new one-time Tailscale auth key. Each new box gets one.
+    tailscaleAuthKeyCommand = "ssh root@hs headscale preauthkeys create --user 2 --expiration 1h -o json | jq -r .key";
+    # Optional. Each file decrypts to Kubernetes manifests, usually Secrets.
+    secrets = [ ./secrets/ame/extra.yaml ];
+    # So `nix run .#deploy` needs no flags.
+    defaultFlags = [ "--load" "k3s" "--ssh" "admin@ame0" ];
+  });
+};
+```
+
+The command runs these steps:
+
+1. It loads the box image into the cluster's container runtime, unless the node has it already. `--load k3s` runs `k3s ctr images import` on the node, which is the local machine or the `--ssh` host, and needs sudo without a password there. `--load nerdctl` fits Rancher Desktop, and `--load docker` fits a Docker runtime.
+2. It decrypts each sops file in memory and pipes it to `kubectl apply`, so plaintext never reaches the store or disk.
+3. It applies the bundle.
+4. If `tailscaleAuthKeyCommand` is set, it runs the command for each box whose namespace has no `tailscale-auth` Secret, and stores the key in that Secret. The command gets the box's login in `AME_LOGIN`. The key never reaches the store or disk. A box keeps its node key, so it needs the Secret only for its first login. To give a box a new key, for example after its `tailscale-state` volume is lost, delete the Secret and deploy again.
+5. It waits for each box's StatefulSet to roll out.
+
+With `--context <ctx>` it runs `kubectl` locally against that context. Without it, `--load k3s` runs `k3s kubectl` on the node, and the other modes use the current context. `--dry-run` checks that the cluster answers and knows every kind in the bundle, and changes nothing. `--help` lists every flag.
+
+On Rancher Desktop, pass `--load nerdctl --context rancher-desktop`.
+
+## Add an identity
+
+With `tailscaleAuthKeyCommand` set, a new box needs one entry in `identities` and a deploy. The deploy makes the namespace, the box and its tailnet key. These steps stay outside AME:
+
+1. If the profile uses OIDC, create the user in the OIDC provider. Set `oidcUser` when its user name differs from the GitHub login.
+2. Install the GitHub App on the identity's account, set `github.installationId` and `github.repositories`, and sign in to Claude Code inside the box.
+
+## Use it from a consumer repo
+
+```nix
+{
+  inputs.ame.url = "github:jzweifel/ame";
+
+  outputs = { nixpkgs, ame, ... }: {
+    nixosConfigurations.ame0 = nixpkgs.lib.nixosSystem {
+      modules = [
+        ame.nixosModules.ame-host
+        ./hosts/ame0
+        {
+          ame.host = {
+            enable = true;
+            k3sTokenFile = "/run/secrets/k3s-token";
+            oidc = {
+              enable = true;
+              issuerUrl = "https://<oidc-provider>";
+              clientId = "k3s";
+            };
+          };
+        }
+      ];
+    };
+  };
+}
+```
+
+## Check it
+
+This repo uses SHA-256 git objects, which the Nix git fetcher can't open yet. Use a `path:` flake reference for local commands:
+
+```bash
+nix flake check path:.
+```
