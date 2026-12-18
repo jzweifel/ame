@@ -71,6 +71,10 @@ let
     test -f /etc/claude-code/.claude/skills/handoff/SKILL.md
     test -f /etc/claude-code/.claude/skills/resume/SKILL.md
     charter=37-handoff-resume
+    # Friction: a dry run, as there is no GitHub here, and a refusal of the mounted kubeconfig's secret.
+    [[ $(AME_RUN=r1 ame-friction --repo o/r --dry-run "Slow test") == "would file: Friction: Slow test" ]]
+    AME_RUN=r1 ame-friction --repo o/r --dry-run "Leaked $(sed -n 's/^token: //p' /run/ame/credentials/kubeconfig)" && exit 1
+    [[ $? == 3 ]]
     if [[ ''${AME_KM_MODE:-} == off ]]; then
       AME_RUN=r1 ame-handoff context $charter && exit 1
       [[ $? == 5 ]]

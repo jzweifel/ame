@@ -8,6 +8,8 @@
   km,
   # ame-handoff from ./handoff.nix, which the handoff and resume skills call.
   handoff,
+  # ame-friction from ./friction.nix, which files friction as GitHub issues.
+  friction,
 }:
 let
   inherit (pkgs) lib;
@@ -251,6 +253,7 @@ let
     km.ameKm
     km.kmInit
     handoff
+    friction
     jq
     nix
     claude-code
