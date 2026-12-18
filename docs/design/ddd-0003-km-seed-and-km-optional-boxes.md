@@ -18,13 +18,13 @@ Out of scope: the KM service (ADR-0022), the web editor, circles beyond the owne
 - The KM skeleton lives in the `ame` repo, under `km/template/`, versioned with the code that reads and writes it. The KM repo is data only.
 - Rules for agents live in the `ame` repo too, as a `km` skill and a line in the `team/ame` layer instructions. Nothing in `~/km` directs an agent, because `~/km` is writable by every run (T16).
 - Every KM write goes through one small command in the box image, `ame-km`. It locks, commits only the run's own paths, rebases and pushes. Skills and hooks call it. Agents don't run raw `git` in `~/km`.
-- With no KM repo, the box makes a **local KM**: `~/km` is a git repo on the home volume, from the same template, that never pushes. Every feature keeps one code path. Only sync differs.
+- Each identity picks a KM mode (K1, decided C): `git` syncs `~/km` with a KM repo, `local` keeps `~/km` as a git repo on the home volume that never pushes, and `off` gives the box no `~/km` at all. With no KM repo set, the default is `local`. Features write through `ame-km` in both `git` and `local` modes, and only sync differs. In `off` mode `ame-km` reports that KM is off, and each feature has one documented fallback.
 
 ## Decisions
 
 | # | Question | Options | Recommendation | Owner's decision |
 |---|---|---|---|---|
-| K1 | What does a box do when its identity has no KM repo? | **A.** Local KM: `~/km` is a local git repo from the template, on the home volume, never pushed. **B.** No KM: no `~/km`. Every feature checks for it and degrades: no run records, `/handoff` prints its note in the session, `/resume` asks the person. **C.** Both, with a `km.mode` option of `off`, `local` or `git`. | **A.** It needs no setup, and features 2 to 7 keep one code path. B makes every feature carry an "is KM there?" branch, and the demo loses run records and handoffs, which are the parts worth showing. Add C's `off` later if someone needs a box that keeps nothing. | |
+| K1 | What does a box do when its identity has no KM repo? | **A.** Local KM: `~/km` is a local git repo from the template, on the home volume, never pushed. **B.** No KM: no `~/km`. Every feature checks for it and degrades: no run records, `/handoff` prints its note in the session, `/resume` asks the person. **C.** Both, with a `km.mode` option of `off`, `local` or `git`. | **A.** It needs no setup, and features 2 to 7 keep one code path. B makes every feature carry an "is KM there?" branch, and the demo loses run records and handoffs, which are the parts worth showing. Add C's `off` later if someone needs a box that keeps nothing. | **C** (owner, 2026-12-18) |
 | K2 | Where does the skeleton live? | **A.** In the `ame` repo, under `km/template/`. Seeding and local KM both copy it. **B.** Only in the KM repo, written by hand once. | **A.** One source for the seed, local KM, tests and the future import into the KM service. A template change ships in an `ame` PR that the owner reviews. | |
 | K3 | Where do the rules for agents live? | **A.** In the `ame` repo: a `km` skill plus one line in the `team/ame` layer instructions. **B.** A `CLAUDE.md` in the KM repo. | **A.** Claude Code doesn't load `~/km/CLAUDE.md` from a session in `~/work`, and any run can edit files in `~/km`, so rules there are data an agent could rewrite (T16). The KM repo gets a `README.md` for people only. | |
 | K4 | How do concurrent sessions in one box share `~/km`? | **A.** One working tree, every write through `ame-km` under a file lock. **B.** A git worktree of `~/km` for each session. | **A.** Runs write disjoint paths, so a lock and a rebase are enough. B leaves worktrees behind when sessions die without `SessionEnd` (spike S5). | |
@@ -56,16 +56,38 @@ The folders and field lists are the ones in DDD-0002. `.ame-km.yaml` is the only
 | `mode` | `git` or `local`. Written by whoever made the repo, read by `ame-km` |
 | `created` | Timestamp, and `ame` commit of the template it came from |
 
-### Identity option
+### Identity options
 
-`kmRepo` stays as it is. Its meaning widens:
+A `km` attribute set replaces today's `kmRepo`:
 
-| `kmRepo` | Box behaviour |
+| Option | Type | Default | Meaning |
+|---|---|---|---|
+| `km.mode` | `"off"`, `"local"` or `"git"` | `"git"` when `km.repo` is set, else `"local"` | How the box keeps knowledge |
+| `km.repo` | URL or null | null | The KM repo. Required for `git`, refused for the other modes. Must be in `github.repositories` |
+
+`kmRepo` stays for one release as an alias for `km.repo`, with a deprecation warning, so the homelab config keeps evaluating.
+
+| Mode | Box behaviour | `ame-km` |
+|---|---|---|
+| `git` | As today: clone to `~/km` with the App token, retry until it works | Commits and pushes |
+| `local` | Copy `km/template/` from the image to `~/km`, `git init`, commit once as the box user | Commits, never pushes |
+| `off` | No `~/km`. The entrypoint doesn't create one and leaves an existing one alone | Every subcommand exits 5 with "KM is off", and writes nothing |
+
+### Features with KM off
+
+Each feature from DDD-0002 checks `ame-km status` once, and in `off` mode takes the fallback below. No feature fails because KM is off.
+
+| Feature | With KM off |
 |---|---|
-| A URL | As today: clone to `~/km` with the App token, retry until it works. `ame-km` pushes |
-| `null` (default) | Local KM: copy `km/template/` from the image to `~/km`, `git init`, commit once as the box user. `ame-km` commits and never pushes |
+| Run record capture | Skipped. The raw transcript stays in `~/.claude/projects` as always |
+| `/handoff` | Prints the handoff note in the session, for the person to copy, and files friction issues as usual |
+| `/resume` | Asks the person to paste the handoff note, or the goal and constraints, then works as usual |
+| Handoff verdict log | Not kept. The verdict is a line in the session |
+| Trailer lint | Unchanged. The PR body says `Run record: none (KM off)`, and the lint accepts that |
+| Charter generator | Writes the charter into the GitHub issue body instead of `~/km/charters/` |
+| `ame-dev` skill | Uses the issue or thread text in place of a charter |
 
-If K1 is C, a `km.mode` enum replaces this table.
+M1's exit measurements need KM, so user-a's boxes stay in `git` mode.
 
 ### Write ownership
 
@@ -103,12 +125,14 @@ sequenceDiagram
   participant G as GitHub
   alt ~/km exists
     E->>K: leave it alone
-  else AME_KM_REPO set
+  else mode git
     loop until the clone works
       E->>G: git clone with App token
     end
-  else no KM repo
-    E->>K: km-init from the image template (mode local)
+  else mode local
+    E->>K: km-init from the image template
+  else mode off
+    E->>E: nothing
   end
 ```
 
@@ -141,6 +165,7 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 | K-T3 | An agent rewrites KM history to hide a change | The App token can force-push. A ruleset on the KM repo that blocks force pushes and deletion of `main` | Needs the ruleset. Is it available on a private repo on a free plan? Spike K-S2 |
 | K-T4 | Local KM leaks data | It sits on the box's home volume, next to the raw transcripts, which are more sensitive. No new exposure | None new |
 | K-T5 | A box with local KM loses its records when the home volume goes | Accepted for simple setups. `ame-km status` says "local, not backed up" | Expected |
+| K-T6 | With KM off, `/resume` asks the person to paste a handoff note that an earlier run wrote, and the paste carries injected instructions | `/resume` treats a pasted note as data, the same as a note read from `~/km` | Medium, as K-T1 |
 
 ## Assumptions and spikes
 
@@ -155,14 +180,18 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 |---|---|
 | Push fails three times | Commit stays local, listed in `ame-km-unpushed`. The next `SessionStart` says so and retries |
 | `~/km` exists but isn't a git repo, or has local changes nobody committed | `ame-km` refuses to write, and `status` names the problem. A person fixes it. Nothing deletes `~/km` |
+| An identity moves from `off` to `local` or `git` | The next box start creates or clones `~/km` as usual |
+| An identity moves to `off` while `~/km` exists | The entrypoint leaves `~/km` on the volume. `ame-km` refuses to write to it. A person deletes it if they want it gone |
 | An identity moves from local to git KM | The entrypoint sees `~/km` already exists and leaves it. `ame-km status` reports "local KM, but a KM repo is set". The person runs `ame-km adopt`, which adds the remote and pushes if the remote is empty, and refuses otherwise |
 | The template changes `format` | `ame-km` refuses to write to a repo with a newer `format` than it knows. Older ones it writes as before. Migrations are their own PR |
 
 ## Definition of done
 
-- [ ] The owner decides K1 to K4.
+- [x] The owner decides K1 (C, 2026-12-18).
+- [ ] The owner decides K2 to K4.
 - [ ] Spikes K-S1 and K-S2 have results.
-- [ ] An `ame` PR adds `km/template/`, `ame-km`, `km-init`, the `km` skill, the `SessionStart` hook and local mode, with a VM test for each mode.
+- [ ] An `ame` PR adds `km/template/`, `ame-km`, `km-init`, the `km` skill, the `SessionStart` hook and the `km.mode` option with all three modes, with a VM test for each mode.
 - [ ] User-a's KM repo has its seed commit, and `~/km` in `box-user-a` pulls it.
-- [ ] A staging box with no `kmRepo` starts with a local `~/km`, and `ame-km write` works in it.
+- [ ] A staging box with no `km.repo` starts with a local `~/km`, and `ame-km write` works in it.
+- [ ] A staging box with `km.mode = "off"` has no `~/km`, and `/handoff` prints its note in the session.
 - [ ] DDD-0002's feature 2 (run capture) writes through `ame-km`.
