@@ -1,6 +1,11 @@
 # lib.mkAme: identities + layers + profile -> rendered stacks and a
 # Kubernetes manifest bundle with one box per identity.
-{ lib }:
+{
+  lib,
+  # The ame commit that this flake comes from, or null when the flake doesn't know it, as with
+  # a path: flake. The deploy hands it to the boxes, and the image never holds it.
+  rev ? null,
+}:
 let
   renderClaudeCode = import ./claude-code.nix { inherit lib; };
 
@@ -816,6 +821,7 @@ in
     name = profile;
   };
   identities = ids;
+  inherit rev;
   # The Claude Code version in the box image, for the smoke test to check against.
   claudeCodeVersion = pkgs.claude-code.version;
   # One file that `kubectl apply -f` takes. JSON is valid YAML, so no converter is needed.

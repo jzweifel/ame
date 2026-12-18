@@ -253,6 +253,7 @@ let
           --arg run "$run" \
           --arg login "''${AME_LOGIN:-}" \
           --arg stack "''${AME_STACK_HASH:-}" \
+          --arg rev "''${AME_REV:-}" \
           --arg end_reason "$end_reason" \
           --arg ended "$ended" \
           --arg status "$status" \
@@ -271,6 +272,7 @@ let
                 box: ($login | safe("^[a-z0-9-]+$") | if . == "" then "" else "box-\(.)" end),
                 charter: (first($branches[] | select(. as $b | ($charters | index($b)) or test("^[0-9]+-[a-z0-9][a-z0-9-]*$"))) // ""),
                 stack: ($stack | safe("^[a-z0-9]+$")),
+                ame: ($rev | safe("^[0-9a-f]{7,64}(-dirty)?$")),
                 model: ($m.models // [] | join(", ")),
                 started: ($m.started // null),
                 ended: (if $ended == "" then null else $ended end),

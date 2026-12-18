@@ -19,16 +19,16 @@ You work in an AME box. The box can build on the boxes' builder and deploy to th
    ```
 
    If a check fails, fix the cause and run it again. If the builder doesn't answer, say so in the PR and leave the PR in draft.
-5. Deploy the change to the staging host:
+5. Deploy the change to the staging host. A `path:` flake doesn't know its commit, so pass it: the boxes record it in run records.
 
    ```bash
-   nix run path:.#deploy-staging
+   AME_DEPLOY_REV=$(git rev-parse HEAD) nix run path:.#deploy-staging
    ```
 
 6. Run the smoke test. It deploys again, which is quick when nothing changed. Then it waits for the box and checks its Claude Code version and managed settings:
 
    ```bash
-   nix run path:.#smoke -- --context ame-stg
+   AME_DEPLOY_REV=$(git rev-parse HEAD) nix run path:.#smoke -- --context ame-stg
    ```
 
    It prints one JSON line. Paste that line in the PR body. Exit 0 is a pass, 1 a deploy failure, 2 a timeout, 3 a wrong Claude Code version and 4 a layer mismatch. Add `--identity stg-b` to check the other staging box.

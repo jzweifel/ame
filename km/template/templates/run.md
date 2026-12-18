@@ -4,6 +4,7 @@ identity: ""
 box: ""
 charter: ""
 stack: ""
+ame: ""
 model: ""
 started: null
 ended: null

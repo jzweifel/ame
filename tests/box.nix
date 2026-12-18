@@ -55,6 +55,7 @@ let
     fi
     rec=~/km/runs/$run.md
     grep -qx 'redaction: ok' "$rec"
+    if [[ -n ''${AME_REV:-} ]]; then grep -qx "ame: $AME_REV" "$rec"; fi
     grep -qx 'end_reason: other' "$rec"
     grep -qF '[REDACTED:ame-kubeconfig]' "$rec"
     grep -qF '[REDACTED:ame-token]' "$rec"
@@ -192,7 +193,9 @@ pkgs.testers.runNixOSTest {
 
     with subtest("KM local: ~/km comes from the template, ame-km commits without a remote, and a run leaves a redacted record"):
         machine.succeed("docker rm -f box")
-        start("-e AME_KM_MODE=local -e AME_KM_REPO=")
+        # The deploy passes the ame commit as AME_REV.
+        start("-e AME_KM_MODE=local -e AME_KM_REPO= -e AME_REV=0123456789abcdef")
+        machine.succeed(f"{ssh} \"grep -q 'ame: 0123456789abcdef' km/.ame-km.yaml\"")
         assert machine.succeed(f"{ssh} stat -c %U km km/.git").split() == ["user-a", "user-a"]
         assert machine.succeed(f"{ssh} git -C km symbolic-ref --short HEAD").strip() == "main"
         machine.succeed(f"{ssh} \"grep -qx 'mode: local' km/.ame-km.yaml\"")

@@ -12,7 +12,7 @@ export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 export GIT_CONFIG_NOSYSTEM=1
 # The box that runs this may set its own variables.
 unset AME_KM_REPO AME_KM_MODE AME_RUN AME_KM_DIR AME_RUN_STATE
-export AME_LOGIN=user-a AME_STACK_HASH=0123456789abcdefghijklmnopqrstuv
+export AME_LOGIN=user-a AME_STACK_HASH=0123456789abcdefghijklmnopqrstuv AME_REV=0123456789abcdef0123456789abcdef01234567
 export AME_RUN_CAPTURE_FOREGROUND=1 AME_RUN_CAPTURE_INTERVAL=0
 git config --global init.defaultBranch main
 
@@ -100,6 +100,7 @@ git -C "$HOME/km" log -1 --format=%B | grep -qx "AME-Run: $run" || fail "record 
 [[ $(fm .run_id "$rec") == "$run" ]] || fail "run_id"
 [[ $(fm .identity "$rec") == user-a && $(fm .box "$rec") == box-user-a ]] || fail "identity and box"
 [[ $(fm .stack "$rec") == "$AME_STACK_HASH" ]] || fail "stack"
+[[ $(fm .ame "$rec") == "$AME_REV" ]] || fail "ame commit"
 [[ $(fm .model "$rec") == claude-test-1 ]] || fail "model: $(fm .model "$rec")"
 [[ $(fm .started "$rec") == 2026-12-18T10:00:00.000Z ]] || fail "started"
 [[ $(fm .charter "$rec") == 35-run-capture ]] || fail "charter: $(fm .charter "$rec")"
