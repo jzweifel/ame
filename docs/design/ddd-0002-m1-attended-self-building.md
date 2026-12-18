@@ -214,7 +214,7 @@ KM v0 is one private git repo for the personal circle, in user-a's account, clon
 ~/km/
   charters/<charter-id>.md
   handoffs/<charter-id>/<seq>-<run-id>.md
-  handoffs/<charter-id>/<seq>-<run-id>.verdict.yaml
+  handoffs/<charter-id>/<seq>-<run-id>.verdict-<resume-run-id>.yaml
   runs/<run-id>.md
   reports/<charter-id>/<date>-<run-id>.md
   templates/charter.md
@@ -252,7 +252,7 @@ The coordinator writes a charter as `draft`. Only the owner moves it to `approve
 | `open_questions` | Anything the fresh session must ask before it acts |
 | `friction` | Items that slowed the session down, one line each |
 
-The verdict file sits beside its handoff note:
+The verdict file sits beside its handoff note. Its name holds both run ids: `<seq>-<run-id>.verdict-<resume-run-id>.yaml`, where `<run-id>` wrote the handoff and `<resume-run-id>` is the fresh session that records the verdict. Every KM file name then holds the run id of the run that writes it ([DDD-0003](ddd-0003-km-seed-and-km-optional-boxes.md) K5):
 
 | Field | Meaning |
 |---|---|

@@ -44,7 +44,8 @@ echo "record" | ame-km write "runs/$run.md"
 git -C "$root/local" log -1 --format=%B | grep -q "^AME-Run: $run$" || fail "AME-Run trailer"
 [[ $(git -C "$root/local" rev-list --count HEAD) == 2 ]] || fail "commit count"
 echo "same" | ame-km write "handoffs/32-km-v0/1-$run.md" --message "Hand off"
-echo "v: 1" | ame-km write "handoffs/32-km-v0/1-$run.verdict.yaml"
+# A verdict names the handoff's run first, and the run that records it last.
+echo "v: 1" | ame-km write "handoffs/32-km-v0/1-$other.verdict-$run.yaml"
 echo "report" | ame-km write "reports/32-km-v0/2026-12-18-$run.md"
 echo "record" | ame-km write "runs/$run.md"
 [[ $(git -C "$root/local" rev-list --count HEAD) == 5 ]] || fail "an unchanged write made a commit"
@@ -60,6 +61,9 @@ expect 3 ame-km write "runs/../README.md" < /dev/null
 expect 3 ame-km write "/etc/runs/$run.md" < /dev/null
 expect 3 ame-km write "handoffs/../x/1-$run.md" < /dev/null
 expect 3 ame-km write "reports/32/today-$run.md" < /dev/null
+expect 3 ame-km write "handoffs/32-km-v0/1-$run.verdict.yaml" < /dev/null
+expect 3 ame-km write "handoffs/32-km-v0/1-$run.verdict-$other.yaml" < /dev/null
+expect 3 ame-km write "handoffs/32-km-v0/1-$other.md" < /dev/null
 expect 3 env -u AME_RUN ame-km write "runs/$run.md" < /dev/null
 [[ $(git -C "$root/local" rev-list --count HEAD) == 5 ]] || fail "a refused write made a commit"
 
