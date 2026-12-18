@@ -13,6 +13,7 @@ The flake outputs, the `lib.mkAme` and `lib.mkDeploy` interfaces, and what a box
 | `lib.mkDeploy` | The deploy command for a `lib.mkAme` result: loads the box image, applies Secrets from sops files and the bundle, and waits for the boxes |
 | `checks.<system>.box` | A NixOS VM test that runs a box from the fake stack in Docker and checks it over SSH |
 | `checks.<system>.deploy` | A NixOS VM test that deploys the fake stack to a single-node k3s and checks that both boxes come up |
+| `checks.<system>.trailer-lint` | Runs `ci/trailer-lint.sh` on saved pull request data, with a fake `gh`, and runs shellcheck on it |
 | `apps.<system>.deploy` | Deploys the fake identities in `examples/demo` to Rancher Desktop with the `demo` profile. See [Try AME on a laptop](guides/try-it-on-a-laptop.md) |
 | `apps.<system>.deploy-staging` | Deploys the fake identities in `examples/staging` to the staging host, `ame-stg`, with the `staging` profile. It runs in a box that holds the staging credentials |
 | `skills/ame-dev` | The skill that box agents follow to change AME: build on the builder, deploy to `ame-stg`, open a draft PR |
@@ -166,4 +167,10 @@ This repo uses SHA-256 git objects, which the Nix git fetcher can't open yet. Us
 
 ```bash
 nix flake check path:.
+```
+
+The `Trailer lint` workflow comments on each pull request. It says whether each commit carries a model `Co-Authored-By`, `AME-Run: <uuid>` and `AME-Stack: <hash>`, and whether the body has a `Run record:` line with a run id, or `Run record: none (KM off)`. It updates its one comment on each push or edit, and never fails, so it never blocks a merge. It runs on `pull_request_target`, so it can comment on pull requests from forks. It never runs their code: it fetches `ci/trailer-lint.sh` from the base commit and reads the commits and the body through the API. Run the same check by hand, without posting:
+
+```bash
+bash ci/trailer-lint.sh --repo <owner>/<repo> --pr <number>
 ```
