@@ -9,7 +9,7 @@ Edit it through AME, not by hand. Boxes write here with the `ame-km` command, wh
 | Folder | Holds | Written by |
 |---|---|---|
 | `charters/` | One charter per piece of work, `<charter-id>.md` | The charter generator writes a draft. The owner approves it and owns its `goal` and `constraints`. Runs only append to `decisions` and `open_questions` |
-| `handoffs/` | Handoff notes and their verdicts, `<charter-id>/<seq>-<run-id>.md` and `.verdict.yaml` | The run named in the file name |
+| `handoffs/` | Handoff notes, `<charter-id>/<seq>-<run-id>.md`, and their verdicts, `<charter-id>/<seq>-<run-id>.verdict-<resume-run-id>.yaml` | The note: the run that wrote it. The verdict: the session that resumed from it, named last |
 | `runs/` | One record per Claude Code session, `<run-id>.md` | That run's capture hook |
 | `reports/` | Stage reports, `<charter-id>/<date>-<run-id>.md` | The run named in the file name |
 | `templates/` | The shape of each file above | Only a template change in the `ame` repo |

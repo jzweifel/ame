@@ -219,9 +219,11 @@ let
         local p=$1 r=$2 seg='[A-Za-z0-9][A-Za-z0-9._-]*'
         [[ $p != *..* ]] || return 1
         local runs="^runs/$r\.md$"
-        local handoffs="^handoffs/$seg/[0-9]+-$r\.(md|verdict\.yaml)$"
+        local handoffs="^handoffs/$seg/[0-9]+-$r\.md$"
+        # A verdict names the handoff's run, then the run that records the verdict.
+        local verdicts="^handoffs/$seg/[0-9]+-[A-Za-z0-9][A-Za-z0-9-]*\.verdict-$r\.yaml$"
         local reports="^reports/$seg/[0-9]{4}-[0-9]{2}-[0-9]{2}-$r\.md$"
-        [[ $p =~ $runs || $p =~ $handoffs || $p =~ $reports ]]
+        [[ $p =~ $runs || $p =~ $handoffs || $p =~ $verdicts || $p =~ $reports ]]
       }
 
       commit_path() {

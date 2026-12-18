@@ -28,6 +28,7 @@ Out of scope: the KM service (ADR-0022), the web editor, circles beyond the owne
 | K2 | Where does the skeleton live? | **A.** In the `ame` repo, under `km/template/`. Seeding and local KM both copy it. **B.** Only in the KM repo, written by hand once. | **A.** One source for the seed, local KM, tests and the future import into the KM service. A template change ships in an `ame` PR that the owner reviews. | **A** (owner, 2026-12-18) |
 | K3 | Where do the rules for agents live? | **A.** In the `ame` repo: a `km` skill plus one line in the `team/ame` layer instructions. **B.** A `CLAUDE.md` in the KM repo. | **A.** Claude Code doesn't load `~/km/CLAUDE.md` from a session in `~/work`, and any run can edit files in `~/km`, so rules there are data an agent could rewrite (T16). The KM repo gets a `README.md` for people only. | **A** (owner, 2026-12-18) |
 | K4 | How do concurrent sessions in one box share `~/km`? | **A.** One working tree, every write through `ame-km` under a file lock. **B.** A git worktree of `~/km` for each session. | **A.** Runs write disjoint paths, so a lock and a rebase are enough. B leaves worktrees behind when sessions die without `SessionEnd` (spike S5). | **A** (owner, 2026-12-18) |
+| K5 | How does `/resume` write a verdict, when the verdict file's name holds the handoff's run id and not its own? | **A.** Add the resume run's id to the name: `<seq>-<run-id>.verdict-<resume-run-id>.yaml`. **B.** Let a run create a verdict file once when its `recorded_by` is the run's own id. **C.** A separate `verdicts/` folder named by the resume run. | **A.** One ownership rule with no exceptions, and the verdict stays beside its note. Two resumes of one handoff each keep their own verdict. | **A** (owner, 2026-12-18) |
 
 ## Data Model
 
@@ -94,7 +95,8 @@ M1's exit measurements need KM, so user-a's boxes stay in `git` mode.
 | Path | Who writes it | How |
 |---|---|---|
 | `charters/<id>.md` | The charter generator writes it as `draft`. The owner sets `approved` and owns `goal` and `constraints` | Runs may only append to `decisions` and `open_questions`, through `ame-km charter-append` |
-| `handoffs/<charter>/<seq>-<run-id>.*` | The run named in the file name | `ame-km write` |
+| `handoffs/<charter>/<seq>-<run-id>.md` | The run named in the file name, which wrote the handoff | `ame-km write` |
+| `handoffs/<charter>/<seq>-<run-id>.verdict-<resume-run-id>.yaml` | The fresh session that ran `/resume`, named last (K5) | `ame-km write` |
 | `runs/<run-id>.md` | That run's capture hook | `ame-km write` |
 | `reports/<charter>/<date>-<run-id>.md` | The run named in the file name | `ame-km write` |
 | `templates/`, `README.md`, `.ame-km.yaml`, `.gitleaks.toml` | Only an `ame` template change, applied by the owner | Never from a box |
