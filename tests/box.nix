@@ -163,7 +163,7 @@ pkgs.testers.runNixOSTest {
         start("-e AME_KM_MODE=local -e AME_KM_REPO=")
         assert machine.succeed(f"{ssh} stat -c %U km km/.git").split() == ["user-a", "user-a"]
         assert machine.succeed(f"{ssh} git -C km symbolic-ref --short HEAD").strip() == "main"
-        machine.succeed(f"{ssh} grep -qx 'mode: local' km/.ame-km.yaml")
+        machine.succeed(f"{ssh} \"grep -qx 'mode: local' km/.ame-km.yaml\"")
         machine.succeed(f"{ssh} test -f km/templates/charter.md")
         machine.succeed(f"{ssh} 'AME_RUN=r1 ame-km write runs/r1.md <<< record'")
         assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "2"
