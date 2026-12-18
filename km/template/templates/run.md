@@ -12,4 +12,6 @@ commits: []
 prs: []
 smoke: null
 redaction: ""
+redacted: {}
+transcript: ""
 ---

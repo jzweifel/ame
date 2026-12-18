@@ -147,6 +147,14 @@
             inherit pkgs;
             km = kmFor system;
           };
+          run-capture = import ./tests/run-capture.nix {
+            inherit pkgs;
+            km = kmFor system;
+            runCapture = import ./lib/run-capture.nix {
+              inherit pkgs;
+              inherit (kmFor system) ameKm;
+            };
+          };
         }
       );
     };

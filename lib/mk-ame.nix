@@ -84,6 +84,10 @@ let
   tokenBoxes = lib.filter (id: id.github.installationId != null) (lib.attrValues ids);
 
   km = import ./km.nix { inherit pkgs; };
+  runCapture = import ./run-capture.nix {
+    inherit pkgs;
+    inherit (km) ameKm;
+  };
 
   # The KM settings that reach the box. A repo needs git mode, and git mode needs a repo.
   kmEnv =
@@ -126,6 +130,7 @@ let
           sessionStartHook = lib.getExe runTrailers.sessionStart;
           kmSessionStartHook = lib.getExe km.sessionStart;
           mergeGuardHook = lib.getExe mergeGuard;
+          runCaptureHook = lib.getExe runCapture.capture;
         }
         ++ [
           {
@@ -141,6 +146,11 @@ let
                 hook.ame-run-trailers = {
                   event = "prepare-commit-msg";
                   command = lib.getExe runTrailers.prepareCommitMsg;
+                };
+                # Logs each commit of a Claude Code session for its run record.
+                hook.ame-run-commit-log = {
+                  event = "post-commit";
+                  command = lib.getExe runCapture.commitLog;
                 };
               }
             );
@@ -168,6 +178,19 @@ let
           {
             path = "etc/ssh/ssh_known_hosts";
             text = lib.concatMapStrings (k: k + "\n") id.sshKnownHosts;
+          }
+          {
+            # Run capture replaces every value in these files before a transcript reaches ~/km.
+            # One glob per line.
+            path = "etc/ame/redact-sources";
+            text = ''
+              # Keys and kubeconfigs that the deploy mounts
+              /run/ame/credentials/*
+              # The GitHub App token
+              ${github.tokenFile}
+              # The Claude login
+              /home/${id.login}/.claude/.credentials.json
+            '';
           }
         ];
       env = pkgs.buildEnv {
