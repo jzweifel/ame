@@ -25,11 +25,13 @@ You work in an AME box. The box can build on the boxes' builder and deploy to th
    nix run path:.#deploy-staging
    ```
 
-6. Check the staging boxes. Each one must roll out and run `claude --version`:
+6. Run the smoke test. It deploys again, which is quick when nothing changed. Then it waits for the box and checks its Claude Code version and managed settings:
 
    ```bash
-   kubectl --context ame-stg -n u-stg-a exec box-stg-a-0 -c box -- claude --version
+   nix run path:.#smoke -- --context ame-stg
    ```
+
+   It prints one JSON line. Paste that line in the PR body. Exit 0 is a pass, 1 a deploy failure, 2 a timeout, 3 a wrong Claude Code version and 4 a layer mismatch. Add `--identity stg-b` to check the other staging box.
 
    If the staging host is broken, that is expected sometimes. Say what broke in the PR. Don't change the host outside the deploy.
 7. Push the branch and open a draft PR with `gh pr create --draft`. The PR body says what changed, how you tested it on `ame-stg`, and what you skipped.

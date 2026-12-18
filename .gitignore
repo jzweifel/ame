@@ -1,1 +1,4 @@
 docs/NAMES.local.md
+# Links that nix build leaves in the working tree.
+/result
+/result-*

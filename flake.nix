@@ -19,6 +19,8 @@
         mkAme = import ./lib/mk-ame.nix { inherit (nixpkgs) lib; };
         # The deploy command for a mkAme result. A consumer exposes it as its apps.deploy.
         mkDeploy = import ./lib/deploy.nix;
+        # The smoke test for a mkAme result and its deploy command.
+        mkSmoke = import ./lib/smoke.nix;
       };
 
       nixosModules = {
@@ -57,15 +59,16 @@
             ];
           };
           # ame-stg is an x86_64-linux VM. The `ame-stg` ssh host and kubectl context come from the box's credentials.
+          staging = self.lib.mkAme (
+            import ./examples/staging
+            // {
+              pkgs = pkgsFor "x86_64-linux";
+              profile = "staging";
+            }
+          );
           deployStaging = self.lib.mkDeploy {
             pkgs = pkgsFor system;
-            ame = self.lib.mkAme (
-              import ./examples/staging
-              // {
-                pkgs = pkgsFor "x86_64-linux";
-                profile = "staging";
-              }
-            );
+            ame = staging;
             defaultFlags = [
               "--load"
               "k3s"
@@ -87,6 +90,18 @@
             program = nixpkgs.lib.getExe deployStaging;
             meta.description = "Deploy the examples/staging boxes to the staging host, ame-stg";
           };
+          smoke = {
+            type = "app";
+            program = nixpkgs.lib.getExe (
+              self.lib.mkSmoke {
+                pkgs = pkgsFor system;
+                ame = staging;
+                deploy = deployStaging;
+                defaultIdentity = "stg-a";
+              }
+            );
+            meta.description = "Deploy to the staging host and check that one staging box runs what this flake renders";
+          };
         }
       );
 
@@ -104,6 +119,7 @@
         // {
           box = import ./tests/box.nix args;
           deploy = import ./tests/deploy.nix (args // { inherit (self.lib) mkDeploy; });
+          smoke = import ./tests/smoke.nix (args // { inherit (self.lib) mkDeploy mkSmoke; });
         }
       );
     };
