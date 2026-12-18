@@ -11,6 +11,7 @@ pkgs.runCommand "check-handoff"
       km.ameKm
       km.kmInit
       pkgs.git
+      pkgs.jq
       pkgs.yq-go
     ];
   }
