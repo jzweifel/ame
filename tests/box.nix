@@ -56,10 +56,12 @@ pkgs.testers.runNixOSTest {
       "install -Dm600 ${keys.snakeOilEd25519PrivateKey} /root/.ssh/id_ed25519",
       "docker volume create home",
       "docker volume create nix",
+      # k3s's local-path provisioner makes new volumes world-writable.
+      "chmod 777 $(docker volume inspect -f '{{.Mountpoint}}' nix)",
       "mkdir -p /creds && echo 'apiVersion: v1' > /creds/kubeconfig",
       "mkdir -p /github && echo -n ghs_first > /github/token",
       # A gh login left from before the App.
-      "docker run --rm -v home:/home/user-a --entrypoint /bin/sh ${ame.imageRef} -c 'mkdir -p /home/user-a/.config/gh && echo oauth > /home/user-a/.config/gh/hosts.yml && chown -R 1000:1000 /home/user-a'",
+      "docker run --rm -v home:/home/user-a --entrypoint /bin/sh ${ame.imageRef} -c 'mkdir -p /home/user-a/.config/gh && echo oauth > /home/user-a/.config/gh/hosts.yml && printf \"[user]\\n\\tsigningkey = mine\\n[credential \\\"https://github.com\\\"]\\n\\thelper =\\n\\thelper = !/bin/.gh-wrapped auth git-credential\\n\" > /home/user-a/.gitconfig && chown -R 1000:1000 /home/user-a'",
     )
 
     # extra comes after the bundle's env, so it overrides it: docker keeps the last -e for a name.
@@ -104,6 +106,10 @@ pkgs.testers.runNixOSTest {
 
     with subtest("gh and git use the current App token, and no gh login survives a start"):
         machine.fail(f"{ssh} test -e .config/gh/hosts.yml")
+        # gh's helper entries go, and the person's own settings stay.
+        machine.fail(f"{ssh} git config --global --get-regexp '^credential'")
+        assert machine.succeed(f"{ssh} git config --global user.signingkey").strip() == "mine"
+        machine.succeed(f"{ssh} stat -c %a /nix | grep -x 755")
         # No network here, so the knowledge repo clone keeps retrying in its own window.
         machine.succeed(f"{ssh} tmux list-windows -t main | grep km-clone")
         assert machine.succeed(f"{ssh} gh auth token").strip() == "ghs_first"

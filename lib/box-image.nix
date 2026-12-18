@@ -154,6 +154,11 @@ let
       # Agents reach GitHub only with the App token. A gh login from before the App would outlive it on
       # the home volume with a person's full rights, so remove it on every start.
       rm -f "$home/.config/gh/hosts.yml"
+      # `gh auth setup-git` from then also reset git's helper list for GitHub and named a gh that no longer exists,
+      # which hides the App's credential helper.
+      for section in credential.https://github.com credential.https://gist.github.com; do
+        as_user git config --file "$home/.gitconfig" --remove-section "$section" 2> /dev/null || true
+      done
 
       # Host keys live on the home volume, so the box keeps its host identity across restarts.
       keys=$home/.ame/ssh-host
@@ -198,9 +203,10 @@ let
 
       # The knowledge repo. The first token can arrive minutes after the box starts, so retry until the clone works.
       if [[ -n ''${AME_KM_REPO:-} && ! -e $home/km ]]; then
+        # No prompt: a missing credential must fail and retry, not wait for a person at an unseen terminal.
         # shellcheck disable=SC2016 # the window's shell expands $AME_KM_REPO
         as_user tmux new-window -d -t main -n km-clone -c "$home" \
-          bash -c 'until git clone -q "$AME_KM_REPO" km; do echo "ame: retrying the km clone in 30 seconds"; sleep 30; done'
+          bash -c 'until GIT_TERMINAL_PROMPT=0 git clone -q "$AME_KM_REPO" km; do echo "ame: retrying the km clone in 30 seconds"; sleep 30; done'
       fi
 
       exec "$(command -v sshd)" -D -e -f /etc/ssh/sshd_config
@@ -263,6 +269,9 @@ let
       target=''${1:-/mnt/nix}
       mkdir -p "$target/store" "$target/var/nix/gcroots"
       chown 1000:1000 "$target" "$target/store" "$target/var" "$target/var/nix" "$target/var/nix/gcroots"
+      # A fresh volume can be world-writable (k3s's local-path makes 0777), and sshd then refuses every login,
+      # because the authorized keys live in the store.
+      chmod 755 "$target"
       # Nix wants a home that the user owns, and this container has no passwd entry to find one.
       seed_home=/tmp/ame-nix-seed
       mkdir -p "$seed_home"
