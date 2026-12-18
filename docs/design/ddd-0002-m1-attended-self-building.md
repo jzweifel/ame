@@ -207,7 +207,7 @@ In-box rules are advisory (ADR-0007). The real guards are that the box holds no 
 
 ### KM v0 layout
 
-KM v0 is one private git repo for the personal circle, in user-a's account, cloned at `~/km` in user-a's boxes (D4). Each folder maps to one document collection in the future KM service. Frontmatter maps to document metadata. Nobody edits a file in another run's folder.
+KM v0 is one private git repo for the personal circle, in user-a's account, cloned at `~/km` in user-a's boxes (D4). [DDD-0003](ddd-0003-km-seed-and-km-optional-boxes.md) adds the seed content, how boxes write to `~/km`, and local KM for boxes with no KM repo. Each folder maps to one document collection in the future KM service. Frontmatter maps to document metadata. Nobody edits a file in another run's folder.
 
 ```text
 ~/km/
