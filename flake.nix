@@ -18,7 +18,7 @@
         system:
         import ./lib/km.nix {
           pkgs = pkgsFor system;
-          rev = self.shortRev or self.dirtyShortRev or "unknown";
+          rev = self.shortRev or self.dirtyShortRev or null;
         };
       allSystems = [
         "aarch64-darwin"

@@ -115,11 +115,36 @@ in
       };
     };
 
+    km = {
+      mode = mkOption {
+        type = types.enum [
+          "off"
+          "local"
+          "git"
+        ];
+        default = if config.km.repo != null then "git" else "local";
+        defaultText = lib.literalExpression ''if km.repo != null then "git" else "local"'';
+        description = ''
+          How the box keeps knowledge in ~/km.
+          `git` clones `km.repo` and pushes to it. `local` makes ~/km from the template and never pushes.
+          `off` gives the box no ~/km, and `ame-km` writes nothing.
+          A box never changes an ~/km that already exists, whatever the mode.
+        '';
+      };
+      repo = mkOption {
+        type = types.nullOr types.str;
+        default = config.kmRepo;
+        defaultText = lib.literalExpression "kmRepo";
+        example = "https://github.com/user-a/km.git";
+        description = "The knowledge repo that a `git` mode box clones to ~/km with its GitHub token. Add it to `github.repositories`. Only `git` mode takes one.";
+      };
+    };
+
     kmRepo = mkOption {
       type = types.nullOr types.str;
       default = null;
-      example = "https://github.com/user-a/km.git";
-      description = "The knowledge repo that the box clones to ~/km with its GitHub token. Add it to `github.repositories`.";
+      visible = false;
+      description = "Deprecated: use `km.repo`. Kept for one release, with a warning.";
     };
 
     credentialMode = mkOption {

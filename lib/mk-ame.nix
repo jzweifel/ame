@@ -83,6 +83,32 @@ let
 
   tokenBoxes = lib.filter (id: id.github.installationId != null) (lib.attrValues ids);
 
+  km = import ./km.nix { inherit pkgs; };
+
+  # The KM settings that reach the box. A repo needs git mode, and git mode needs a repo.
+  kmEnv =
+    id:
+    let
+      inherit (id.km) mode repo;
+      # The repo's name, as github.repositories lists it.
+      repoName = lib.removeSuffix ".git" (baseNameOf repo);
+      checked =
+        if mode == "git" && repo == null then
+          throw "ame: identity ${id.login} has km.mode = \"git\" but no km.repo."
+        else if mode != "git" && repo != null then
+          throw "ame: identity ${id.login} sets km.repo, which only km.mode = \"git\" takes. Remove it, or use git mode."
+        else
+          lib.warnIf (id.kmRepo != null)
+            "ame: identity ${id.login} sets kmRepo, which is deprecated. Use km.repo."
+            (
+              lib.warnIf
+                (mode == "git" && id.github.installationId != null && !(lib.elem repoName id.github.repositories))
+                "ame: identity ${id.login}'s km.repo is not in github.repositories, so its token can't push to it."
+                { AME_KM_MODE = mode; }
+            );
+    in
+    checked // lib.optionalAttrs (repo != null) { AME_KM_REPO = repo; };
+
   mkStack =
     id:
     let
@@ -98,6 +124,7 @@ let
           upper = evalLayers upperModules;
           personal = evalLayers personalModules;
           sessionStartHook = lib.getExe runTrailers.sessionStart;
+          kmSessionStartHook = lib.getExe km.sessionStart;
           mergeGuardHook = lib.getExe mergeGuard;
         }
         ++ [
@@ -165,7 +192,7 @@ let
 
   stacks = lib.mapAttrs (_: mkStack) ids;
 
-  image = import ./box-image.nix { inherit pkgs stacks; };
+  image = import ./box-image.nix { inherit pkgs stacks km; };
   # The tag is a hash of the image's inputs, so a new stack rolls the StatefulSets.
   imageRef = "${image.imageName}:${image.imageTag}";
 
@@ -286,9 +313,7 @@ let
                     DISABLE_AUTOUPDATER = "1";
                     HOME = "/home/${id.login}";
                   }
-                  // lib.optionalAttrs (id.kmRepo != null) {
-                    AME_KM_REPO = id.kmRepo;
-                  }
+                  // kmEnv id
                 );
                 ports = [
                   {

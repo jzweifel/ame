@@ -39,7 +39,7 @@ ame.lib.mkAme {
     sshConfig = "Host ame-stg\n  HostName 10.0.0.6\n  User deployer\n  IdentityFile /run/ame/credentials/ame-stg-key\n";
     sshKnownHosts = [ "10.0.0.5 ssh-ed25519 ..." ];
     github = { installationId = 12345; repositories = [ "ame" "km" ]; };
-    kmRepo = "https://github.com/user-a/km.git";
+    km.repo = "https://github.com/user-a/km.git"; # km.mode is "git" with a repo, else "local". "off" gives no ~/km.
   };
   # Needed when an identity sets github.installationId.
   githubApp.appId = 67890;
@@ -85,7 +85,9 @@ Before the box starts, an init container copies the image's closure to the box's
 
 The box mounts the Secret `box-credentials`, if it exists, at `/run/ame/credentials`. If it holds `kubeconfig`, sessions get `KUBECONFIG`. The identity's `sshConfig` and `sshKnownHosts` become the system ssh files, and they name keys in that folder. The deploy's `secrets` files usually create `box-credentials`.
 
-With `githubApp`, a minter in the `ame-system` namespace holds the App's private key, from the Secret `github-app`. Every 30 minutes it mints a token for each identity's `github.repositories` and writes it to the Secret `github-token` in the box namespace. In the box, `gh` and git read `/run/ame/github/token` on each call. The entrypoint deletes `~/.config/gh/hosts.yml` on every start, so no person's `gh` login stays in a box. If `kmRepo` is set, a `km-clone` window clones it to `~/km` once the token works.
+With `githubApp`, a minter in the `ame-system` namespace holds the App's private key, from the Secret `github-app`. Every 30 minutes it mints a token for each identity's `github.repositories` and writes it to the Secret `github-token` in the box namespace. In the box, `gh` and git read `/run/ame/github/token` on each call. The entrypoint deletes `~/.config/gh/hosts.yml` on every start, so no person's `gh` login stays in a box.
+
+An identity's `km.mode` sets how the box keeps `~/km`. In `git` mode, a `km-clone` window clones `km.repo` (branch `main`) to `~/km` once the token works. In `local` mode, the entrypoint makes `~/km` from the KM template and it never pushes. In `off` mode, the box has no `~/km`. A box never changes an `~/km` that exists. Every write goes through `ame-km` in the box, which the `km` skill in `skills/km` describes. A `SessionStart` hook runs `ame-km sync` in the background, and prints `ame-km status` when something is wrong. `kmRepo` still works as an alias for `km.repo`, with a warning, for one release.
 
 On `homelab`, a second container `tailscale` puts the box on the tailnet as `box-<login>`. It runs Tailscale in userspace mode, which hands inbound connections to sshd over the pod's loopback. It logs in one time with the key `authkey` from the Secret `tailscale-auth` in the box's namespace, and waits until that Secret exists. The node key stays on the pod's `tailscale-state` volume. The box container mounts neither. Pass `tailscaleLoginServer` to `lib.mkAme` for a control server other than Tailscale's own, such as headscale.
 

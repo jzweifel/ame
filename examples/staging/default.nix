@@ -15,6 +15,8 @@
         name = "Staging B";
         email = "stg-b@example.com";
       };
+      # stg-a keeps a local ~/km. stg-b has none, to try AME without KM.
+      km.mode = "off";
     };
   };
 

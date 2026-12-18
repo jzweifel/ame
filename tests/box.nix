@@ -145,6 +145,45 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"{ssh} \"jq -e '.kept and .mcpServers.notes' .claude.json\"")
         machine.succeed("ssh-keygen -F '[localhost]:2222' -f /root/known")
 
+    # The bundle gives user-a git mode. Docker keeps the last -e for a name, so extra env picks the other modes.
+    kmhook = f"{ssh} 'jq -r .hooks.SessionStart[0].hooks[1].command /etc/claude-code/managed-settings.json | sh'"
+
+    with subtest("KM off: no ~/km, and ame-km writes nothing"):
+        machine.succeed("docker rm -f box")
+        # A clone that git mode stopped mid-way could leave a partial ~/km.
+        machine.succeed("docker run --rm -v home:/home/user-a --entrypoint /bin/sh ${ame.imageRef} -c 'rm -rf /home/user-a/km'")
+        start("-e AME_KM_MODE=off -e AME_KM_REPO=")
+        machine.fail(f"{ssh} test -e km")
+        machine.fail(f"{ssh} tmux list-windows -t main | grep km-clone")
+        machine.succeed(f"{ssh} 'AME_RUN=r1 ame-km write runs/r1.md <<< x; test $? -eq 5'")
+        assert machine.succeed(kmhook).strip() == ""
+
+    with subtest("KM local: ~/km comes from the template, and ame-km commits without a remote"):
+        machine.succeed("docker rm -f box")
+        start("-e AME_KM_MODE=local -e AME_KM_REPO=")
+        assert machine.succeed(f"{ssh} stat -c %U km km/.git").split() == ["user-a", "user-a"]
+        assert machine.succeed(f"{ssh} git -C km symbolic-ref --short HEAD").strip() == "main"
+        machine.succeed(f"{ssh} \"grep -qx 'mode: local' km/.ame-km.yaml\"")
+        machine.succeed(f"{ssh} test -f km/templates/charter.md")
+        machine.succeed(f"{ssh} 'AME_RUN=r1 ame-km write runs/r1.md <<< record'")
+        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "2"
+        machine.succeed(f"{ssh} 'git -C km log -1 --format=%B | grep -qx \"AME-Run: r1\"'")
+        machine.succeed(f"{ssh} 'AME_RUN=r1 ame-km write runs/r2.md <<< x; test $? -eq 3'")
+        machine.succeed(f"{ssh} 'ame-km status | grep -q \"local, not backed up\"'")
+        assert machine.succeed(kmhook).strip() == ""
+
+    with subtest("a box never touches an existing ~/km, whatever the mode"):
+        machine.succeed("docker rm -f box")
+        start("-e AME_KM_MODE=off -e AME_KM_REPO=")
+        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "2"
+        machine.succeed(f"{ssh} 'ame-km status; test $? -eq 5'")
+        machine.succeed("docker rm -f box")
+        # Git mode with a local ~/km: no clone, and the hook tells the session to adopt.
+        start()
+        machine.fail(f"{ssh} tmux list-windows -t main | grep km-clone")
+        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "2"
+        assert "ame-km adopt" in machine.succeed(kmhook)
+
     # Remote Control can't sign in here, so check where it runs: a home directory's trust is never saved.
     with subtest("Remote Control runs in ~/work, owned by the identity"):
         machine.succeed("docker rm -f box")

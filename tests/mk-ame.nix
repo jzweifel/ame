@@ -16,6 +16,33 @@ let
   staging = ame "staging";
   demo = ame "demo";
 
+  # The KM settings that user-a's box gets for the given identity settings.
+  kmEnvFor =
+    settings:
+    let
+      result = mkAme (
+        example
+        // {
+          inherit pkgs;
+          profile = "staging";
+          githubApp.appId = 7;
+          identities = example.identities // {
+            user-a = removeAttrs example.identities.user-a [ "km" ] // settings;
+          };
+        }
+      );
+      box = pkgs.lib.findFirst (
+        o: o.kind == "StatefulSet" && o.metadata.name == "box-user-a"
+      ) null result.manifests;
+      env = pkgs.lib.listToAttrs (
+        map (e: pkgs.lib.nameValuePair e.name e.value) (pkgs.lib.head box.spec.template.spec.containers).env
+      );
+    in
+    {
+      mode = env.AME_KM_MODE or null;
+      repo = env.AME_KM_REPO or null;
+    };
+
   # Evaluation must fail for bad input. tryEval catches throw and assert, not type errors,
   # so these cases only use the throws that mkAme raises itself.
   fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
@@ -42,6 +69,35 @@ assert fails
     }
   )).stacks.user-a.drvPath;
 assert fails (withLayers { company = { }; }).stacks.user-a.drvPath;
+# KM: git mode needs a repo, and only git mode takes one. kmRepo still works, as an alias.
+assert fails (kmEnvFor {
+  km.mode = "git";
+});
+assert fails (kmEnvFor {
+  km = {
+    mode = "local";
+    repo = "https://github.com/user-a/km.git";
+  };
+});
+assert fails (kmEnvFor {
+  km.mode = "off";
+  kmRepo = "https://github.com/user-a/km.git";
+});
+assert
+  kmEnvFor { } == {
+    mode = "local";
+    repo = null;
+  };
+assert
+  kmEnvFor { km.mode = "off"; } == {
+    mode = "off";
+    repo = null;
+  };
+assert
+  kmEnvFor { kmRepo = "https://github.com/user-a/km.git"; } == {
+    mode = "git";
+    repo = "https://github.com/user-a/km.git";
+  };
 # An identity with an App installation needs the App.
 assert fails
   (mkAme (
@@ -144,6 +200,16 @@ assert fails
         check $bundle '.items[] | select(.kind == "Role" and .metadata.name == "github-token-minter") | [.rules[] | select(.verbs | index("get")) | .resourceNames] == [["github-token"]]'
         check $bundle '.items[] | select(.kind == "RoleBinding" and .metadata.name == "github-token-minter") | .subjects[0] == {kind: "ServiceAccount", name: "github-token-minter", namespace: "ame-system"}'
         check $bundle '[.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_KM_REPO] == ["https://github.com/user-a/km.git", null]'
+        check $bundle '[.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_KM_MODE] == ["git", "local"]'
+
+        # The km skill ships in the team layer, and the KM hook runs at session start.
+        test -f $a/managed/.claude/skills/km/SKILL.md
+        grep -q "km skill" $a/managed/CLAUDE.md
+        kmhook=$(jq -r '.hooks.SessionStart[0].hooks[1].command' $a/managed/managed-settings.json)
+        # With KM off it says nothing. With a broken ~/km it names the problem, and it never fails the session.
+        test -z "$(HOME=$TMPDIR/off AME_KM_MODE=off $kmhook < /dev/null)"
+        mkdir -p $TMPDIR/broken/km
+        HOME=$TMPDIR/broken AME_KM_MODE=local $kmhook < /dev/null | grep -q "not a git repo"
         grep -q 'helper = "/nix/store/.*/bin/ame-git-credential"' $a/etc/gitconfig
         grep -q "Host builder" $a/etc/ssh/ssh_config
         grep -q "ExampleHostKeyForTestsOnly" $a/etc/ssh/ssh_known_hosts
