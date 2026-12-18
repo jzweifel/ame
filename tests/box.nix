@@ -32,6 +32,21 @@ let
     grep -qx "AME-Run: run-1" <<< "$msg"
     grep -qx "AME-Stack: ''${AME_STACK_HASH:?}" <<< "$msg"
   '';
+  # Runs in the box over SSH: the charter generator drafts a charter from an issue that a fake
+  # gh serves, as there is no GitHub here.
+  charterGen = pkgs.writeText "charter.sh" ''
+    set -euo pipefail
+    cd "$(mktemp -d)"
+    mkdir bin
+    printf '#!%s\n' "$(command -v bash)" > bin/gh
+    echo 'echo "{\"number\": 47, \"title\": \"Charter generator\", \"body\": \"## Goal\\n\\nDraft charters.\\n\\n## Constraints\\n\\n- Stay a draft.\", \"author\": {\"login\": \"someone\"}}"' >> bin/gh
+    chmod +x bin/gh
+    PATH=$PWD/bin:$PATH AME_RUN=r1 ame-charter new --issue 47 --repo o/r
+    f=~/km/charters/47-charter-generator.md
+    grep -qx 'status: draft' $f
+    grep -qx 'goal: "Draft charters."' $f
+    [[ $(git -C ~/km log -1 --format=%s) == 'Draft charter 47-charter-generator' ]]
+  '';
   dockerEnv = pkgs.writeText "docker-env.jq" ''
     .items[]
     | select(.kind == "StatefulSet" and .metadata.name == "box-user-a")
@@ -171,17 +186,18 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"{ssh} 'AME_RUN=r1 ame-km write runs/r2.md <<< x; test $? -eq 3'")
         machine.succeed(f"{ssh} 'ame-km status | grep -q \"local, not backed up\"'")
         assert machine.succeed(kmhook).strip() == ""
+        machine.succeed(f"ssh {ssh_args} bash -s < ${charterGen}")
 
     with subtest("a box never touches an existing ~/km, whatever the mode"):
         machine.succeed("docker rm -f box")
         start("-e AME_KM_MODE=off -e AME_KM_REPO=")
-        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "2"
+        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "3"
         machine.succeed(f"{ssh} 'ame-km status; test $? -eq 5'")
         machine.succeed("docker rm -f box")
         # Git mode with a local ~/km: no clone, and the hook tells the session to adopt.
         start()
         machine.fail(f"{ssh} tmux list-windows -t main | grep km-clone")
-        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "2"
+        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "3"
         assert "ame-km adopt" in machine.succeed(kmhook)
 
     # Remote Control can't sign in here, so check where it runs: a home directory's trust is never saved.

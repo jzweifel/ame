@@ -143,6 +143,10 @@
           box = import ./tests/box.nix args;
           deploy = import ./tests/deploy.nix (args // { inherit (self.lib) mkDeploy; });
           smoke = import ./tests/smoke.nix (args // { inherit (self.lib) mkDeploy mkSmoke; });
+          charter = import ./tests/charter.nix {
+            inherit pkgs;
+            km = kmFor system;
+          };
           km = import ./tests/km.nix {
             inherit pkgs;
             km = kmFor system;

@@ -6,6 +6,8 @@
   stacks,
   # The KM tools from ./km.nix.
   km,
+  # ame-charter from ./charter.nix, which drafts charters.
+  charter,
 }:
 let
   inherit (pkgs) lib;
@@ -246,6 +248,7 @@ let
     # Every write to ~/km goes through ame-km. km-init seeds a new KM repo.
     km.ameKm
     km.kmInit
+    charter
     jq
     nix
     claude-code

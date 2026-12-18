@@ -192,7 +192,16 @@ let
 
   stacks = lib.mapAttrs (_: mkStack) ids;
 
-  image = import ./box-image.nix { inherit pkgs stacks km; };
+  charter = import ./charter.nix { inherit pkgs km; };
+
+  image = import ./box-image.nix {
+    inherit
+      pkgs
+      stacks
+      km
+      charter
+      ;
+  };
   # The tag is a hash of the image's inputs, so a new stack rolls the StatefulSets.
   imageRef = "${image.imageName}:${image.imageTag}";
 
