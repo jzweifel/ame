@@ -2,12 +2,16 @@
 # commits only a path that the calling run owns, then rebases and pushes.
 # `km-init` seeds a new KM repo from the template in km/template.
 # rev names the ame commit that the template comes from, so a KM repo records its origin.
+# Without one, as in the box image, the template's store path names it instead, so a new
+# ame commit that leaves the template alone doesn't change the image.
 {
   pkgs,
-  rev ? "unknown",
+  rev ? null,
 }:
 let
+  inherit (pkgs) lib;
   template = ../km/template;
+  origin = if rev != null then rev else baseNameOf "${template}";
 
   # The layout version that this ame-km reads and writes. A template change that moves or
   # renames a field bumps it, and ame-km then refuses repos with a newer one.
@@ -93,7 +97,7 @@ let
         git -C "$dir" config branch.main.remote origin
         git -C "$dir" config branch.main.merge refs/heads/main
       fi
-      MODE=$mode AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) REV=${rev} \
+      MODE=$mode AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) REV=${origin} \
         yq -i '.mode = strenv(MODE) | .created = {"at": strenv(AT), "ame": strenv(REV)}' "$dir/.ame-km.yaml"
 
       git -C "$dir" add -- .
@@ -454,7 +458,32 @@ let
       esac
     '';
   };
+  # The Claude Code SessionStart hook. It prints `ame-km status` into the session only when
+  # something is wrong, then syncs in the background so the session never waits on the network.
+  sessionStart = pkgs.writeShellApplication {
+    name = "ame-km-session-start";
+    runtimeInputs = with pkgs; [
+      coreutils
+      util-linux
+    ];
+    text = ''
+      if [[ ''${AME_KM_MODE:-} == off ]]; then
+        exit 0
+      fi
+      # Status first: a sync in progress holds the lock that status waits for.
+      if ! out=$(${lib.getExe ameKm} status 2>&1); then
+        printf 'ame-km reports a problem with ~/km:\n%s\n' "$out"
+      fi
+      setsid timeout 20 ${lib.getExe ameKm} sync < /dev/null > /dev/null 2>&1 &
+      exit 0
+    '';
+  };
 in
 {
-  inherit template kmInit ameKm;
+  inherit
+    template
+    kmInit
+    ameKm
+    sessionStart
+    ;
 }

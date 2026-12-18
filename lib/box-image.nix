@@ -1,7 +1,12 @@
 # The box image: one image per deployment that carries every identity's stack.
 # The StatefulSet picks the stack with AME_STACK, so all boxes share the image.
 # pkgs must allow the unfree claude-code package.
-{ pkgs, stacks }:
+{
+  pkgs,
+  stacks,
+  # The KM tools from ./km.nix.
+  km,
+}:
 let
   inherit (pkgs) lib;
   github = import ./github-app.nix { inherit pkgs; };
@@ -201,12 +206,22 @@ let
         as_user tmux new-window -d -t main -n remote-control -c "$work" ${lib.getExe remoteControl}
       fi
 
-      # The knowledge repo. The first token can arrive minutes after the box starts, so retry until the clone works.
-      if [[ -n ''${AME_KM_REPO:-} && ! -e $home/km ]]; then
+      # The knowledge repo. An ~/km that exists stays as it is, whatever the mode: it may hold the only copy of local records.
+      km_mode=''${AME_KM_MODE:-local}
+      if [[ -e $home/km ]]; then
+        if [[ $km_mode == off ]]; then
+          echo "ame: KM is off. $home/km stays on the volume, and ame-km won't write to it"
+        fi
+      elif [[ $km_mode == git ]]; then
+        # The first token can arrive minutes after the box starts, so retry until the clone works.
         # No prompt: a missing credential must fail and retry, not wait for a person at an unseen terminal.
+        # main, not the remote's HEAD: an empty GitHub repo's HEAD names master, which the seed never makes.
         # shellcheck disable=SC2016 # the window's shell expands $AME_KM_REPO
         as_user tmux new-window -d -t main -n km-clone -c "$home" \
-          bash -c 'until GIT_TERMINAL_PROMPT=0 git clone -q "$AME_KM_REPO" km; do echo "ame: retrying the km clone in 30 seconds"; sleep 30; done'
+          bash -c 'until GIT_TERMINAL_PROMPT=0 git clone -q -b main "$AME_KM_REPO" km; do echo "ame: retrying the km clone in 30 seconds"; sleep 30; done'
+      elif [[ $km_mode == local ]]; then
+        # A failed init must not stop the box. ame-km status names the problem.
+        as_user ${lib.getExe km.kmInit} "$home/km" || echo "ame: could not make a local $home/km" >&2
       fi
 
       exec "$(command -v sshd)" -D -e -f /etc/ssh/sshd_config
@@ -228,6 +243,9 @@ let
     git
     # Reads the App token file on each call.
     github.gh
+    # Every write to ~/km goes through ame-km. km-init seeds a new KM repo.
+    km.ameKm
+    km.kmInit
     jq
     nix
     claude-code

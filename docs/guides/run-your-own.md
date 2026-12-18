@@ -120,7 +120,7 @@ Add these when you need them. Each one is a few lines in the consumer repo.
 | GitHub App | Boxes push and open PRs with short-lived tokens, never a person's token. Branch rules can then require a human review | Create an App with contents and pull request write access, install it on each account, set `githubApp.appId` and each identity's `github.installationId` and `github.repositories`. Put the key in the Secret `github-app` (key `private-key.pem`) in `ame-system`, through the deploy's `secrets` |
 | Remote Nix builder | Builds in boxes run on a bigger machine | Set an identity's `nixBuilders`, open the builder's port with `egress`, and put the key in the Secret `box-credentials` |
 | Staging host | Agents deploy and test changes somewhere other than production | A second host with the `staging` profile, reached through the identity's `egress`, `sshConfig` and a kubeconfig in `box-credentials` |
-| Knowledge repo | A git repo cloned to `~/km` in the box | Set `kmRepo` and add the repo to `github.repositories` |
+| Knowledge repo | A git repo cloned to `~/km` in the box. Without one, the box keeps a local `~/km` that never pushes | Seed the repo with `nix run .#km-init -- <dir> --remote <url>` and push it. Set `km.repo` and add the repo to `github.repositories`. Set `km.mode = "off"` for a box with no `~/km` |
 
 ## 6. Add a person
 

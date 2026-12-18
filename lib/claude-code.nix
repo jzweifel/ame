@@ -55,6 +55,8 @@ in
   personal,
   # Command that exports the session id and model for the run trailers.
   sessionStartHook,
+  # Command that syncs ~/km in the background and reports KM problems to the session.
+  kmSessionStartHook,
   # Command that refuses Bash commands that merge or approve pull requests.
   mergeGuardHook,
 }:
@@ -68,6 +70,12 @@ in
             {
               type = "command";
               command = sessionStartHook;
+            }
+            {
+              type = "command";
+              command = kmSessionStartHook;
+              # The sync itself runs in the background, so this only waits for the status check.
+              timeout = 20;
             }
           ];
         }

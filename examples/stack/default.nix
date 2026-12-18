@@ -33,7 +33,7 @@
           "km"
         ];
       };
-      kmRepo = "https://github.com/user-a/km.git";
+      km.repo = "https://github.com/user-a/km.git";
       nixBuilders = [
         "ssh-ng://nix-remote@builder x86_64-linux /run/ame/credentials/builder-key 4 1 kvm -"
       ];
