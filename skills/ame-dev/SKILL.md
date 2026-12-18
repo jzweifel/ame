@@ -40,3 +40,4 @@ You work in an AME box. The box can build on the boxes' builder and deploy to th
 - Commits carry the `AME-Run`, `AME-Stack` and model co-author trailers. The box adds them, so don't remove them.
 - `gh` and `git` use the AME GitHub App's token. If a command says that the token is missing or has no access, stop and tell the person. Don't log in to `gh`.
 - Use `kubectl` only with `--context ame-stg`.
+- Stage files by name. Don't use `git add -A` or `git add .`, which pick up stray files such as the `result` link that `nix build` leaves. Check `git status` before each commit.
