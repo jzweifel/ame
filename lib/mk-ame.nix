@@ -711,6 +711,8 @@ in
     name = profile;
   };
   identities = ids;
+  # The Claude Code version in the box image, for the smoke test to check against.
+  claudeCodeVersion = pkgs.claude-code.version;
   # One file that `kubectl apply -f` takes. JSON is valid YAML, so no converter is needed.
   bundle = pkgs.writeText "ame-bundle-${profile}.json" (
     builtins.toJSON {
