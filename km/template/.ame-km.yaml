@@ -1,0 +1,4 @@
+# The layout of this KM repo. ame-km reads it. km-init fills in mode and created.
+format: 1
+mode: local
+created: null

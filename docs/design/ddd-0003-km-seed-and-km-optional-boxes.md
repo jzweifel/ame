@@ -162,7 +162,7 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 |---|---|---|---|
 | K-T1 | An agent writes instructions into `~/km` that the next run follows | Rules live in the `ame` repo, not in KM (K3). The `km` skill and `/resume` treat everything except a charter's `goal` and `constraints` as data | Medium, as DDD-0002 T16 |
 | K-T2 | An agent edits a charter's `goal`, or another run's files | `ame-km` refuses those paths. Charter history in git shows who changed what | Raw `git` bypasses it. A rule until the KM service |
-| K-T3 | An agent rewrites KM history to hide a change | The App token can force-push. A ruleset on the KM repo that blocks force pushes and deletion of `main` | Needs the ruleset. Is it available on a private repo on a free plan? Spike K-S2 |
+| K-T3 | An agent rewrites KM history to hide a change | None in v0. GitHub refuses a ruleset or classic branch protection on a private repo without GitHub Pro (spike K-S2). The owner accepted the risk for v0 on 2026-12-18. Clones in the boxes and backups are the only other record | High until the KM service: the App token can force-push or delete `main` |
 | K-T4 | Local KM leaks data | It sits on the box's home volume, next to the raw transcripts, which are more sensitive. No new exposure | None new |
 | K-T5 | A box with local KM loses its records when the home volume goes | Accepted for simple setups. `ame-km status` says "local, not backed up" | Expected |
 | K-T6 | With KM off, `/resume` asks the person to paste a handoff note that an earlier run wrote, and the paste carries injected instructions | `/resume` treats a pasted note as data, the same as a note read from `~/km` | Medium, as K-T1 |
@@ -171,8 +171,8 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 
 | # | Assumption | Spike |
 |---|---|---|
-| K-S1 | Two sessions in one box writing `~/km` at once both succeed through `ame-km` | Run two writers in a loop in a test box for a minute. Both sets of commits land, none lost |
-| K-S2 | A ruleset can block force pushes and deletion on `main` of a private repo on user-a's plan, without blocking the App's normal pushes | Try it on the KM repo before the seed push |
+| K-S1 | Two sessions in one box writing `~/km` at once both succeed through `ame-km` | Done 2026-12-18, pass. Two writers for 60 s: 270 of 270 writes reached the remote, with linear history. The spike found a race in the first `ame-km`, now fixed. See [the spike record](../spikes/k-s1-km-writers.md) |
+| K-S2 | A ruleset can block force pushes and deletion on `main` of a private repo on user-a's plan, without blocking the App's normal pushes | Done 2026-12-18, fails. GitHub answered HTTP 403, "Upgrade to GitHub Pro or make this repository public to enable this feature". Classic branch protection needs Pro too. The owner accepted the risk for v0 (K-T3) |
 
 ## Error Handling
 
@@ -188,7 +188,7 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 ## Definition of done
 
 - [x] The owner decides K1 (C) and K2 to K4 (A), 2026-12-18.
-- [ ] Spikes K-S1 and K-S2 have results.
+- [x] Spikes K-S1 and K-S2 have results, 2026-12-18.
 - [ ] An `ame` PR adds `km/template/`, `ame-km`, `km-init`, the `km` skill, the `SessionStart` hook and the `km.mode` option with all three modes, with a VM test for each mode.
 - [ ] User-a's KM repo has its seed commit, and `~/km` in `box-user-a` pulls it.
 - [ ] A staging box with no `km.repo` starts with a local `~/km`, and `ame-km write` works in it.
