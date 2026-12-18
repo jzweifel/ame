@@ -12,7 +12,8 @@ description: Read and write the knowledge repo at ~/km, which holds charters, ha
 | Path | Holds |
 |---|---|
 | `charters/<charter-id>.md` | One charter per piece of work. `<charter-id>` is `<issue-number>-<slug>` |
-| `handoffs/<charter-id>/<seq>-<run-id>.md` | A handoff note, and a `.verdict.yaml` beside it |
+| `handoffs/<charter-id>/<seq>-<run-id>.md` | A handoff note, written by the run that handed off |
+| `handoffs/<charter-id>/<seq>-<run-id>.verdict-<resume-run-id>.yaml` | The verdict on that note, written by the session that resumed from it |
 | `runs/<run-id>.md` | The record of one Claude Code session |
 | `reports/<charter-id>/<date>-<run-id>.md` | A stage report |
 | `templates/` | The shape of each file above. Start a new file from its template |
@@ -24,7 +25,8 @@ Your run id is `$AME_RUN`, the Claude Code session id. It is also the `AME-Run` 
 | Path | You may |
 |---|---|
 | `charters/<id>.md` | Read it. Append to `decisions` and `open_questions` with `ame-km charter-append`. Never change `goal`, `constraints` or `status` |
-| `handoffs/…/<seq>-<your run id>.*` | Write it with `ame-km write` |
+| `handoffs/…/<seq>-<your run id>.md` | Write it with `ame-km write` |
+| `handoffs/…/<seq>-<handoff's run id>.verdict-<your run id>.yaml` | Write it with `ame-km write`, after you resume from that handoff |
 | `runs/<your run id>.md` | Write it with `ame-km write` |
 | `reports/<charter-id>/<date>-<your run id>.md` | Write it with `ame-km write` |
 | Another run's files | Read only |
