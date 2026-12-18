@@ -580,6 +580,61 @@ let
     ];
   };
 
+  # RBAC can't name a container, so the owner role's exec and attach reach every container of the box pod.
+  # The Tailscale sidecar's tailscaled is a tailnet node that the NetworkPolicy doesn't filter, so from it an owner
+  # could reach the tailnet and its subnet routes. This policy limits exec and attach in box namespaces to the box
+  # container. cluster-admin (system:masters) keeps full access, for the deploy and for debugging.
+  boxExecPolicy =
+    let
+      name = "ame-box-exec-box-only";
+    in
+    [
+      {
+        apiVersion = "admissionregistration.k8s.io/v1";
+        kind = "ValidatingAdmissionPolicy";
+        metadata.name = name;
+        spec = {
+          failurePolicy = "Fail";
+          matchConstraints = {
+            namespaceSelector.matchLabels."app.kubernetes.io/name" = "ame-box";
+            resourceRules = [
+              {
+                apiGroups = [ "" ];
+                apiVersions = [ "v1" ];
+                operations = [ "CONNECT" ];
+                resources = [
+                  "pods/exec"
+                  "pods/attach"
+                ];
+              }
+            ];
+          };
+          matchConditions = [
+            {
+              name = "not-cluster-admin";
+              expression = "!('system:masters' in request.userInfo.groups)";
+            }
+          ];
+          # A request without a container is refused too: kubectl always names one.
+          validations = [
+            {
+              expression = "has(object.container) && object.container == 'box'";
+              message = "exec and attach reach only the box container";
+            }
+          ];
+        };
+      }
+      {
+        apiVersion = "admissionregistration.k8s.io/v1";
+        kind = "ValidatingAdmissionPolicyBinding";
+        metadata.name = name;
+        spec = {
+          policyName = name;
+          validationActions = [ "Deny" ];
+        };
+      }
+    ];
+
   systemNamespace = "ame-system";
 
   # The token minter holds the App's private key, in a namespace that no box owner is bound in.
@@ -689,7 +744,7 @@ let
     ];
 
   manifests =
-    lib.optional profileConfig.oidc boxOwnerRole
+    lib.optionals profileConfig.oidc ([ boxOwnerRole ] ++ boxExecPolicy)
     ++ lib.optionals (tokenBoxes != [ ]) (
       if githubApp == null then
         throw "ame: identities ${

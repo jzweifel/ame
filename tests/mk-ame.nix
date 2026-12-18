@@ -131,9 +131,9 @@ assert fails
         test ! -e $b/user/CLAUDE.md
         check $b/managed/managed-settings.json '.permissions | has("allow") | not'
 
-        # Bundle: the owner role, the minter's four objects, five objects per identity on homelab,
-        # and the minter's Role and RoleBinding for user-a. No owner RBAC without OIDC.
-        check $bundle '.kind == "List" and (.items | length) == 17'
+        # Bundle: the owner role and the exec policy with its binding, the minter's four objects, five objects per
+        # identity on homelab, and the minter's Role and RoleBinding for user-a. No owner RBAC without OIDC.
+        check $bundle '.kind == "List" and (.items | length) == 19'
 
         # The App token: the minter lives outside the box namespaces and writes only user-a's token.
         check $bundle '.items[] | select(.kind == "Namespace" and .metadata.name == "ame-system") | .metadata.labels."pod-security.kubernetes.io/enforce" == "restricted"'
@@ -161,6 +161,14 @@ assert fails
         check $bundle "[$role | .rules[] | select(.resources | index(\"networkpolicies\")) | .verbs[]] | sort == [\"get\",\"list\",\"watch\"]"
         check $bundle "$role | any(.rules[]; (.resources | index(\"pods/exec\")) and (.verbs | sort) == [\"create\",\"get\"])"
         check $bundle '[.items[] | select(.kind == "RoleBinding" and .roleRef.kind == "ClusterRole") | .roleRef.name] == ["ame-box-owner","ame-box-owner"]'
+        # Exec and attach reach only the box container, for everyone but cluster-admin, in box namespaces only.
+        vap='.items[] | select(.kind == "ValidatingAdmissionPolicy")'
+        check $bundle "$vap | .spec.matchConstraints.resourceRules == [{apiGroups: [\"\"], apiVersions: [\"v1\"], operations: [\"CONNECT\"], resources: [\"pods/exec\", \"pods/attach\"]}]"
+        check $bundle "$vap | .spec.matchConstraints.namespaceSelector.matchLabels == {\"app.kubernetes.io/name\": \"ame-box\"}"
+        check $bundle "$vap | .spec.failurePolicy == \"Fail\" and .spec.validations[0].expression == \"has(object.container) && object.container == 'box'\""
+        check $bundle "[$vap | .spec.matchConditions[].expression] == [\"!('system:masters' in request.userInfo.groups)\"]"
+        check $bundle '.items[] | select(.kind == "ValidatingAdmissionPolicyBinding") | .spec == {policyName: "ame-box-exec-box-only", validationActions: ["Deny"]}'
+        check $bundle '[.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].name] == ["box", "box"]'
 
         # Per-identity egress: user-a's box reaches its build machine, user-b's doesn't.
         check $bundle '.items[] | select(.kind == "NetworkPolicy" and .metadata.namespace == "u-user-a") | .spec.egress[2].to[0].ipBlock.cidr == "192.168.1.1/32"'
@@ -181,7 +189,7 @@ assert fails
         check $bundle '.items[] | select(.kind == "StatefulSet") | .spec.volumeClaimTemplates | map(.metadata.name) == ["home", "nix", "tailscale-state"]'
         check $bundle ".items[] | select(.kind == \"StatefulSet\" and .metadata.name == \"box-user-a\") | .spec.template.spec.containers[0].env | from_entries | .AME_STACK == \"$a\" and .AME_REMOTE_CONTROL == \"true\""
         check $bundle "[.items[] | select(.kind == \"StatefulSet\") | .spec.template.spec.containers[0].image] == [\"$imageRef\", \"$imageRef\"]"
-        check $staging '[.items[] | select(.kind == "ClusterRole" or (.kind == "RoleBinding" and .roleRef.kind == "ClusterRole"))] | length == 0'
+        check $staging '[.items[] | select(.kind == "ClusterRole" or (.kind == "RoleBinding" and .roleRef.kind == "ClusterRole") or (.kind | startswith("ValidatingAdmissionPolicy")))] | length == 0'
         # Staging boxes stay off the tailnet: fake identities must not join the owner's tailnet.
         check $staging '.items[] | select(.kind == "StatefulSet") | (.spec.template.spec.containers | length) == 1 and (.spec.volumeClaimTemplates | length) == 2'
         check $staging '.items[] | select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env | from_entries | .AME_REMOTE_CONTROL == "false"'

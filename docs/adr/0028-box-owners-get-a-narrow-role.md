@@ -8,3 +8,7 @@ In the context of each identity's OIDC user being bound to the built-in `admin` 
 ## Note (2026-12-14): no Secret reads
 
 The [M1 design review](../reviews/m1-design.md) proposes that "reading the namespace" excludes Secrets: the role has no `get`, `list` or `watch` on them. Exec can reach every container of a box pod, so no container of a box pod may hold a key that outlives the pod's own tokens. Spike S7 tests both.
+
+## Note (2026-12-18): exec reaches only the box container
+
+RBAC can't name a container, so `pods/exec` and `pods/attach` reached every container of the box pod, the Tailscale sidecar too. From the sidecar, the owner, or anyone with a stolen kubeconfig, could use tailscaled to reach the tailnet and its subnet routes, which the NetworkPolicy doesn't filter (T17 in DDD-0002). A ValidatingAdmissionPolicy in the bundle now refuses exec and attach in box namespaces unless the request names the `box` container. cluster-admin (`system:masters`) is exempt, for the deploy and for debugging. Port-forward stays allowed: it reaches the pod's network namespace, which is the box's own. The deploy VM test checks it on k3s at the version ame0 runs: the owner execs into the box container, is refused for the sidecar, and cluster-admin is not limited.
