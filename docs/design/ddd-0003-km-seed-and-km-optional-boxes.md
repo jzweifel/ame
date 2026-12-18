@@ -1,6 +1,6 @@
 # DDD-0003: KM v0 seed, how boxes use `~/km`, and boxes without a KM repo
 
-- Status: Draft, for the owner's review
+- Status: Draft, decisions K1 to K4 made 2026-12-18
 - Date: 2026-12-18
 - Parent: DDD-0002 (KM v0 layout, charter, handoff and run record formats)
 - Decisions: ADR-0022, ADR-0024, PDR-0005, PDR-0009, DDD-0002 D4
@@ -25,9 +25,9 @@ Out of scope: the KM service (ADR-0022), the web editor, circles beyond the owne
 | # | Question | Options | Recommendation | Owner's decision |
 |---|---|---|---|---|
 | K1 | What does a box do when its identity has no KM repo? | **A.** Local KM: `~/km` is a local git repo from the template, on the home volume, never pushed. **B.** No KM: no `~/km`. Every feature checks for it and degrades: no run records, `/handoff` prints its note in the session, `/resume` asks the person. **C.** Both, with a `km.mode` option of `off`, `local` or `git`. | **A.** It needs no setup, and features 2 to 7 keep one code path. B makes every feature carry an "is KM there?" branch, and the demo loses run records and handoffs, which are the parts worth showing. Add C's `off` later if someone needs a box that keeps nothing. | **C** (owner, 2026-12-18) |
-| K2 | Where does the skeleton live? | **A.** In the `ame` repo, under `km/template/`. Seeding and local KM both copy it. **B.** Only in the KM repo, written by hand once. | **A.** One source for the seed, local KM, tests and the future import into the KM service. A template change ships in an `ame` PR that the owner reviews. | |
-| K3 | Where do the rules for agents live? | **A.** In the `ame` repo: a `km` skill plus one line in the `team/ame` layer instructions. **B.** A `CLAUDE.md` in the KM repo. | **A.** Claude Code doesn't load `~/km/CLAUDE.md` from a session in `~/work`, and any run can edit files in `~/km`, so rules there are data an agent could rewrite (T16). The KM repo gets a `README.md` for people only. | |
-| K4 | How do concurrent sessions in one box share `~/km`? | **A.** One working tree, every write through `ame-km` under a file lock. **B.** A git worktree of `~/km` for each session. | **A.** Runs write disjoint paths, so a lock and a rebase are enough. B leaves worktrees behind when sessions die without `SessionEnd` (spike S5). | |
+| K2 | Where does the skeleton live? | **A.** In the `ame` repo, under `km/template/`. Seeding and local KM both copy it. **B.** Only in the KM repo, written by hand once. | **A.** One source for the seed, local KM, tests and the future import into the KM service. A template change ships in an `ame` PR that the owner reviews. | **A** (owner, 2026-12-18) |
+| K3 | Where do the rules for agents live? | **A.** In the `ame` repo: a `km` skill plus one line in the `team/ame` layer instructions. **B.** A `CLAUDE.md` in the KM repo. | **A.** Claude Code doesn't load `~/km/CLAUDE.md` from a session in `~/work`, and any run can edit files in `~/km`, so rules there are data an agent could rewrite (T16). The KM repo gets a `README.md` for people only. | **A** (owner, 2026-12-18) |
+| K4 | How do concurrent sessions in one box share `~/km`? | **A.** One working tree, every write through `ame-km` under a file lock. **B.** A git worktree of `~/km` for each session. | **A.** Runs write disjoint paths, so a lock and a rebase are enough. B leaves worktrees behind when sessions die without `SessionEnd` (spike S5). | **A** (owner, 2026-12-18) |
 
 ## Data Model
 
@@ -187,8 +187,7 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 
 ## Definition of done
 
-- [x] The owner decides K1 (C, 2026-12-18).
-- [ ] The owner decides K2 to K4.
+- [x] The owner decides K1 (C) and K2 to K4 (A), 2026-12-18.
 - [ ] Spikes K-S1 and K-S2 have results.
 - [ ] An `ame` PR adds `km/template/`, `ame-km`, `km-init`, the `km` skill, the `SessionStart` hook and the `km.mode` option with all three modes, with a VM test for each mode.
 - [ ] User-a's KM repo has its seed commit, and `~/km` in `box-user-a` pulls it.
