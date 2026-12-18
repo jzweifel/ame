@@ -1,0 +1,5 @@
+# The at-rest secrets scan of this repo: `gitleaks detect` over the whole history.
+title = "AME KM"
+
+[extend]
+useDefault = true

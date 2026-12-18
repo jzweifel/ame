@@ -28,6 +28,7 @@ Out of scope: the KM service (ADR-0022), the web editor, circles beyond the owne
 | K2 | Where does the skeleton live? | **A.** In the `ame` repo, under `km/template/`. Seeding and local KM both copy it. **B.** Only in the KM repo, written by hand once. | **A.** One source for the seed, local KM, tests and the future import into the KM service. A template change ships in an `ame` PR that the owner reviews. | **A** (owner, 2026-12-18) |
 | K3 | Where do the rules for agents live? | **A.** In the `ame` repo: a `km` skill plus one line in the `team/ame` layer instructions. **B.** A `CLAUDE.md` in the KM repo. | **A.** Claude Code doesn't load `~/km/CLAUDE.md` from a session in `~/work`, and any run can edit files in `~/km`, so rules there are data an agent could rewrite (T16). The KM repo gets a `README.md` for people only. | **A** (owner, 2026-12-18) |
 | K4 | How do concurrent sessions in one box share `~/km`? | **A.** One working tree, every write through `ame-km` under a file lock. **B.** A git worktree of `~/km` for each session. | **A.** Runs write disjoint paths, so a lock and a rebase are enough. B leaves worktrees behind when sessions die without `SessionEnd` (spike S5). | **A** (owner, 2026-12-18) |
+| K5 | How does `/resume` write a verdict, when the verdict file's name holds the handoff's run id and not its own? | **A.** Add the resume run's id to the name: `<seq>-<run-id>.verdict-<resume-run-id>.yaml`. **B.** Let a run create a verdict file once when its `recorded_by` is the run's own id. **C.** A separate `verdicts/` folder named by the resume run. | **A.** One ownership rule with no exceptions, and the verdict stays beside its note. Two resumes of one handoff each keep their own verdict. | **A** (owner, 2026-12-18) |
 
 ## Data Model
 
@@ -94,7 +95,8 @@ M1's exit measurements need KM, so user-a's boxes stay in `git` mode.
 | Path | Who writes it | How |
 |---|---|---|
 | `charters/<id>.md` | The charter generator writes it as `draft`. The owner sets `approved` and owns `goal` and `constraints` | Runs may only append to `decisions` and `open_questions`, through `ame-km charter-append` |
-| `handoffs/<charter>/<seq>-<run-id>.*` | The run named in the file name | `ame-km write` |
+| `handoffs/<charter>/<seq>-<run-id>.md` | The run named in the file name, which wrote the handoff | `ame-km write` |
+| `handoffs/<charter>/<seq>-<run-id>.verdict-<resume-run-id>.yaml` | The fresh session that ran `/resume`, named last (K5) | `ame-km write` |
 | `runs/<run-id>.md` | That run's capture hook | `ame-km write` |
 | `reports/<charter>/<date>-<run-id>.md` | The run named in the file name | `ame-km write` |
 | `templates/`, `README.md`, `.ame-km.yaml`, `.gitleaks.toml` | Only an `ame` template change, applied by the owner | Never from a box |
@@ -162,7 +164,7 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 |---|---|---|---|
 | K-T1 | An agent writes instructions into `~/km` that the next run follows | Rules live in the `ame` repo, not in KM (K3). The `km` skill and `/resume` treat everything except a charter's `goal` and `constraints` as data | Medium, as DDD-0002 T16 |
 | K-T2 | An agent edits a charter's `goal`, or another run's files | `ame-km` refuses those paths. Charter history in git shows who changed what | Raw `git` bypasses it. A rule until the KM service |
-| K-T3 | An agent rewrites KM history to hide a change | The App token can force-push. A ruleset on the KM repo that blocks force pushes and deletion of `main` | Needs the ruleset. Is it available on a private repo on a free plan? Spike K-S2 |
+| K-T3 | An agent rewrites KM history to hide a change | None in v0. GitHub refuses a ruleset or classic branch protection on a private repo without GitHub Pro (spike K-S2). The owner accepted the risk for v0 on 2026-12-18. Clones in the boxes and backups are the only other record | High until the KM service: the App token can force-push or delete `main` |
 | K-T4 | Local KM leaks data | It sits on the box's home volume, next to the raw transcripts, which are more sensitive. No new exposure | None new |
 | K-T5 | A box with local KM loses its records when the home volume goes | Accepted for simple setups. `ame-km status` says "local, not backed up" | Expected |
 | K-T6 | With KM off, `/resume` asks the person to paste a handoff note that an earlier run wrote, and the paste carries injected instructions | `/resume` treats a pasted note as data, the same as a note read from `~/km` | Medium, as K-T1 |
@@ -171,8 +173,8 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 
 | # | Assumption | Spike |
 |---|---|---|
-| K-S1 | Two sessions in one box writing `~/km` at once both succeed through `ame-km` | Run two writers in a loop in a test box for a minute. Both sets of commits land, none lost |
-| K-S2 | A ruleset can block force pushes and deletion on `main` of a private repo on user-a's plan, without blocking the App's normal pushes | Try it on the KM repo before the seed push |
+| K-S1 | Two sessions in one box writing `~/km` at once both succeed through `ame-km` | Done 2026-12-18, pass. Two writers for 60 s: 270 of 270 writes reached the remote, with linear history. The spike found a race in the first `ame-km`, now fixed. See [the spike record](../spikes/k-s1-km-writers.md) |
+| K-S2 | A ruleset can block force pushes and deletion on `main` of a private repo on user-a's plan, without blocking the App's normal pushes | Done 2026-12-18, fails. GitHub answered HTTP 403, "Upgrade to GitHub Pro or make this repository public to enable this feature". Classic branch protection needs Pro too. The owner accepted the risk for v0 (K-T3) |
 
 ## Error Handling
 
@@ -188,7 +190,7 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 ## Definition of done
 
 - [x] The owner decides K1 (C) and K2 to K4 (A), 2026-12-18.
-- [ ] Spikes K-S1 and K-S2 have results.
+- [x] Spikes K-S1 and K-S2 have results, 2026-12-18.
 - [ ] An `ame` PR adds `km/template/`, `ame-km`, `km-init`, the `km` skill, the `SessionStart` hook and the `km.mode` option with all three modes, with a VM test for each mode.
 - [ ] User-a's KM repo has its seed commit, and `~/km` in `box-user-a` pulls it.
 - [ ] A staging box with no `km.repo` starts with a local `~/km`, and `ame-km write` works in it.

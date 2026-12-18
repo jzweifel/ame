@@ -13,6 +13,19 @@
           inherit system;
           config.allowUnfreePredicate = p: nixpkgs.lib.getName p == "claude-code";
         };
+      # The KM tools. A KM repo records the ame commit that its template came from.
+      kmFor =
+        system:
+        import ./lib/km.nix {
+          pkgs = pkgsFor system;
+          rev = self.shortRev or self.dirtyShortRev or "unknown";
+        };
+      allSystems = [
+        "aarch64-darwin"
+        "x86_64-darwin"
+        "aarch64-linux"
+        "x86_64-linux"
+      ];
     in
     {
       lib = {
@@ -22,6 +35,11 @@
         # The smoke test for a mkAme result and its deploy command.
         mkSmoke = import ./lib/smoke.nix;
       };
+
+      packages = nixpkgs.lib.genAttrs allSystems (system: {
+        ame-km = (kmFor system).ameKm;
+        km-init = (kmFor system).kmInit;
+      });
 
       nixosModules = {
         ame-host = ./modules/ame-host.nix;
@@ -38,7 +56,7 @@
 
       # `nix run .#deploy` deploys examples/demo to Rancher Desktop. The image is built for
       # the Linux of this machine's CPU, which is what Rancher Desktop's VM runs.
-      apps = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-darwin" "aarch64-linux" "x86_64-linux" ] (
+      apps = nixpkgs.lib.genAttrs allSystems (
         system:
         let
           cpu = nixpkgs.lib.head (nixpkgs.lib.splitString "-" system);
@@ -102,6 +120,11 @@
             );
             meta.description = "Deploy to the staging host and check that one staging box runs what this flake renders";
           };
+          km-init = {
+            type = "app";
+            program = nixpkgs.lib.getExe (kmFor system).kmInit;
+            meta.description = "Seed a new KM repo from the template: km-init <dir> [--remote <url>]";
+          };
         }
       );
 
@@ -120,6 +143,10 @@
           box = import ./tests/box.nix args;
           deploy = import ./tests/deploy.nix (args // { inherit (self.lib) mkDeploy; });
           smoke = import ./tests/smoke.nix (args // { inherit (self.lib) mkDeploy mkSmoke; });
+          km = import ./tests/km.nix {
+            inherit pkgs;
+            km = kmFor system;
+          };
         }
       );
     };
