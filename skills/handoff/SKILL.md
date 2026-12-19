@@ -44,7 +44,15 @@ A fresh session picks the work up with `/resume <charter-id>`. It knows only wha
    ame-km write reports/<charter-id>/$(date -u +%F)-$AME_RUN.md --message "Stage report" < report.md
    ```
 
-6. **Tell the person and stop.** Give the note's path, then say: "End this session now, and start a fresh one with `/resume <charter-id>`." Don't keep working after that.
+6. **File the friction.** Run this in the repo you worked on, so the issues go there:
+
+   ```bash
+   ame-friction --from-note <the note's path>
+   ```
+
+   Each item becomes a GitHub issue with the label `friction`, or a comment on the open issue with the same title. It prints each issue's URL. Exit 3 means an item holds a secret, or there are more than ten: rewrite or shorten the list, and don't work around the check. Exit 4 means GitHub refused, for example in a box with no GitHub token: list the items in your message to the person instead.
+
+7. **Tell the person and stop.** Give the note's path and the friction issues, then say: "End this session now, and start a fresh one with `/resume <charter-id>`." Don't keep working after that.
 
 ## Rules
 
@@ -54,4 +62,4 @@ A fresh session picks the work up with `/resume <charter-id>`. It knows only wha
 
 ## When KM is off
 
-There is no `~/km`. Print the filled note in the session, in a fenced block, for the person to copy. Skip the stage report. Then do step 6, and say that no file was written.
+There is no `~/km`. Print the filled note in the session, in a fenced block, for the person to copy. Skip the stage report. File the friction with one argument for each item: `ame-friction --charter <charter-id> "<item>" "<item>"`. Then do step 7, and say that no file was written.

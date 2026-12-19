@@ -35,7 +35,14 @@ You work in an AME box. The box can build on the boxes' builder and deploy to th
 
    If the staging host is broken, that is expected sometimes. Say what broke in the PR. Don't change the host outside the deploy.
 7. Push the branch and open a draft PR with `gh pr create --draft`. The PR body says what changed, how you tested it on `ame-stg`, and what you skipped.
-8. Tell the person the PR link and stop. Don't merge, approve or mark the PR ready.
+8. File what slowed you down: one short item for each, such as a slow test or a missing tool. Leave out anything that holds a secret.
+
+   ```bash
+   ame-friction --charter <charter-id> "<item>" "<item>"
+   ```
+
+   It files each item as a GitHub issue with the label `friction` on this repo, or comments on the open issue with the same title. Exit 3 means an item holds a secret, or there are more than ten. Exit 4 means GitHub refused: list the items in your message instead. If you hand off with `/handoff`, it files the friction, so skip this step.
+9. Tell the person the PR link and the friction issues, and stop. Don't merge, approve or mark the PR ready.
 
 ## Rules
 

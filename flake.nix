@@ -159,6 +159,10 @@
               inherit (kmFor system) ameKm;
             };
           };
+          friction = import ./tests/friction.nix {
+            inherit pkgs;
+            friction = import ./lib/friction.nix { inherit pkgs; };
+          };
           run-capture = import ./tests/run-capture.nix {
             inherit pkgs;
             km = kmFor system;

@@ -225,12 +225,15 @@ let
     inherit (km) ameKm;
   };
 
+  friction = import ./friction.nix { inherit pkgs; };
+
   image = import ./box-image.nix {
     inherit
       pkgs
       stacks
       km
       handoff
+      friction
       ;
   };
   # The tag is a hash of the image's inputs, so a new stack rolls the StatefulSets.
