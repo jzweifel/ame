@@ -191,8 +191,8 @@ The repo exists and is empty. Once the `ame` PR with the template merges, a thre
 
 - [x] The owner decides K1 (C) and K2 to K4 (A), 2026-12-18.
 - [x] Spikes K-S1 and K-S2 have results, 2026-12-18.
-- [ ] An `ame` PR adds `km/template/`, `ame-km`, `km-init`, the `km` skill, the `SessionStart` hook and the `km.mode` option with all three modes, with a VM test for each mode.
-- [ ] User-a's KM repo has its seed commit, and `~/km` in `box-user-a` pulls it.
-- [ ] A staging box with no `km.repo` starts with a local `~/km`, and `ame-km write` works in it.
-- [ ] A staging box with `km.mode = "off"` has no `~/km`, and `/handoff` prints its note in the session.
-- [ ] DDD-0002's feature 2 (run capture) writes through `ame-km`.
+- [x] An `ame` PR adds `km/template/`, `ame-km`, `km-init`, the `km` skill, the `SessionStart` hook and the `km.mode` option with all three modes, with a VM test for each mode. Done in [#33](https://github.com/jzweifel/ame/pull/33) and [#34](https://github.com/jzweifel/ame/pull/34), 2026-12-18.
+- [x] User-a's KM repo has its seed commit, and `~/km` in `box-user-a` pulls it. Seed commit `f62f9bf`, 2026-12-18; checked in the box on 2026-12-19 ([record](../spikes/ddd-0003-dod-checks.md#other-dod-items)).
+- [x] A staging box with no `km.repo` starts with a local `~/km`, and `ame-km write` works in it. Checked on stg-a from main on 2026-12-19 ([record](../spikes/ddd-0003-dod-checks.md#check-a-stg-a-local-km)).
+- [ ] A staging box with `km.mode = "off"` has no `~/km`, and `/handoff` prints its note in the session. Checked on stg-b on 2026-12-19: no `~/km`, and `ame-km` and `ame-handoff` exit 5. Still open: stg-b has no `/handoff` skill and no Claude login ([record](../spikes/ddd-0003-dod-checks.md#check-b-stg-b-km-off)).
+- [x] DDD-0002's feature 2 (run capture) writes through `ame-km`. Done in [#36](https://github.com/jzweifel/ame/pull/36), 2026-12-19.

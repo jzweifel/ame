@@ -15,6 +15,8 @@
         name = "Staging B";
         email = "stg-b@example.com";
       };
+      # Only the skills, so /handoff can be tried with KM off.
+      layers.teams = [ "skills" ];
       # stg-a keeps a local ~/km. stg-b has none, to try AME without KM.
       km.mode = "off";
     };
@@ -23,5 +25,6 @@
   layers = {
     company = ../stack/layers/company.nix;
     team.ame = ../stack/layers/team/ame.nix;
+    team.skills = ./layers/team/skills.nix;
   };
 }
