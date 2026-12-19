@@ -1,21 +1,32 @@
-# Runs the NixOS VM tests on GitHub-hosted runners, and prints the runner's CPU, memory,
-# disk and KVM so we can see whether the free runners are big enough for them.
+# Runs the NixOS VM tests on GitHub-hosted runners, so a pull request shows whether they
+# pass without a run on the builder.
 #
 # It uses plain pull_request, so a pull request from a fork gets a read-only token and
 # runs its own code with no secrets.
 name: VM tests
 
+# Only docs/ and the top-level README are ignored. The checks read the other Markdown
+# files: skills, KM templates and example layers go into the box image.
 on:
   pull_request:
+    paths-ignore: [docs/**, README.md]
   push:
     branches: [main]
+    paths-ignore: [docs/**, README.md]
   workflow_dispatch:
+
+# A new push to a pull request makes its older run useless. Runs on main finish, so each
+# merge gets a result.
+concurrency:
+  group: vm-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   vm-test:
+    name: vm-test (${{ matrix.check }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -23,31 +34,19 @@ jobs:
       matrix:
         check: [box, deploy]
     steps:
+      # Without KVM the VM tests crawl until the timeout, so stop early.
+      - name: Check KVM
+        run: ls -l /dev/kvm || { echo "::error::This runner has no /dev/kvm, so it can't run the VM tests."; exit 1; }
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
 
-      - name: Runner facts
-        run: |
-          nproc
-          free -h
-          df -h /
-          ls -l /dev/kvm || echo "no /dev/kvm"
-
-      # The runner image ships toolchains we never use. Removing them leaves room for the
-      # VM images in the Nix store.
-      - name: Free disk
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
-
-      # The repo uses SHA-256 git objects, which Nix can't read as a git flake, so build
-      # from the plain directory.
+      # The repo uses SHA-256 git objects, which Nix can't fetch as a git+file flake, so
+      # build from the plain directory.
       - name: Build check ${{ matrix.check }}
-        run: time nix build -L --no-link path:.#checks.x86_64-linux.${{ matrix.check }}
+        run: nix build -L --no-link path:.#checks.x86_64-linux.${{ matrix.check }}
 
       - name: Disk at the end
         if: always()
-        run: |
-          df -h /
-          sudo du -sh /nix/store
+        run: df -h /
