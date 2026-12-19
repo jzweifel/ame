@@ -128,6 +128,7 @@ let
       usage() {
         cat >&2 <<'EOF'
       usage: ame-km write <path> [--message <m>]   content on stdin
+             ame-km charter-new <id>              a draft charter on stdin
              ame-km charter-append <id> decisions|open_questions <text>
              ame-km sync
              ame-km adopt [<url>]
@@ -366,6 +367,40 @@ let
         sync_locked || die "committed $path, but could not push it. The next ame-km sync retries" 4
       }
 
+      # The only way a run creates a charter: once, as a draft. Only the owner approves one,
+      # so a run can never write a charter that directs other runs.
+      cmd_charter_new() {
+        (($# == 1)) || usage
+        local id=$1
+        [[ $id =~ ^[0-9]+-[a-z0-9][a-z0-9-]*$ ]] || die "refused: '$id' is not a charter id, <issue>-<slug>" 3
+        require_run
+        local path=charters/$id.md
+
+        tmp=$(mktemp)
+        trap 'rm -f "$tmp"' EXIT
+        cat > "$tmp"
+        local fid fstatus
+        fid=$(yq --front-matter=extract '.id // ""' "$tmp" 2> /dev/null) || die "refused: the charter has no valid frontmatter" 3
+        fstatus=$(yq --front-matter=extract '.status // ""' "$tmp")
+        [[ $fid == "$id" ]] || die "refused: the charter's id is '$fid', not $id" 3
+        [[ $fstatus == draft ]] || die "refused: a new charter is a draft. Only the owner approves one" 3
+
+        lock
+        require_repo
+        # Another box may have drafted it already.
+        if [[ $(repo_mode) == git ]]; then
+          GIT_TERMINAL_PROMPT=0 g fetch -q origin 2> /dev/null || true
+          if g cat-file -e "origin/$(branch):$path" 2> /dev/null; then
+            die "refused: charter $id already exists in the KM repo" 3
+          fi
+        fi
+        [[ ! -e $km/$path ]] || die "refused: charter $id already exists" 3
+        mkdir -p "$km/charters"
+        cp "$tmp" "$km/$path"
+        commit_path "$path" "Draft charter $id"
+        sync_locked || die "committed $path, but could not push it. The next ame-km sync retries" 4
+      }
+
       cmd_sync() {
         (($# == 0)) || usage
         lock
@@ -453,6 +488,7 @@ let
       (($# == 0)) || shift
       case $cmd in
         write) cmd_write "$@" ;;
+        charter-new) cmd_charter_new "$@" ;;
         charter-append) cmd_charter_append "$@" ;;
         sync) cmd_sync "$@" ;;
         adopt) cmd_adopt "$@" ;;

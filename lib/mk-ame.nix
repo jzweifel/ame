@@ -226,6 +226,7 @@ let
   };
 
   friction = import ./friction.nix { inherit pkgs; };
+  charter = import ./charter.nix { inherit pkgs km; };
 
   image = import ./box-image.nix {
     inherit
@@ -234,6 +235,7 @@ let
       km
       handoff
       friction
+      charter
       ;
   };
   # The tag is a hash of the image's inputs, so a new stack rolls the StatefulSets.

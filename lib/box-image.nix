@@ -10,6 +10,8 @@
   handoff,
   # ame-friction from ./friction.nix, which files friction as GitHub issues.
   friction,
+  # ame-charter from ./charter.nix, which drafts charters.
+  charter,
 }:
 let
   inherit (pkgs) lib;
@@ -254,6 +256,7 @@ let
     km.kmInit
     handoff
     friction
+    charter
     jq
     nix
     claude-code
