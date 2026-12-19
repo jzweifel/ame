@@ -190,6 +190,11 @@ assert fails
           run "$c" || { echo "FAIL: merge guard blocked: $c"; exit 1; }
         done
 
+        # The bulk-add guard runs on each Bash command too. The add-guard check covers its matcher.
+        addguard=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[1].command' $a/managed/managed-settings.json)
+        if jq -n '{tool_input: {command: "git -C r add -A"}}' | $addguard 2> /dev/null; then echo "FAIL: add guard allowed git -C r add -A"; exit 1; fi
+        jq -n '{tool_input: {command: "git add lib/foo.nix"}}' | $addguard
+
         # user-b has no team or personal layer, so it gets only the company layer.
         test ! -e $b/env/bin/jq
         test ! -e $b/user/CLAUDE.md

@@ -58,6 +58,7 @@ If a step needs both repos, the thread opens a PR in each. The homelab PR bumps 
 ## Guards
 
 - A box agent cannot merge its own PR. A box-side hook blocks it.
+- A box agent cannot stage files in bulk. A box-side hook refuses `git add -A`, `--all`, `.` and `:/`, so agents stage files by name.
 - Claude does not mark homelab PRs ready. The owner does.
 - Agents never deploy their own floor (ADR-0023). The owner deploys ame0 from the homelab repo.
 - Steps that cannot be undone, such as a production change, wait for the owner's yes.

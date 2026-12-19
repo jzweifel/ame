@@ -84,6 +84,7 @@ let
 
   runTrailers = import ./run-trailers.nix { inherit pkgs; };
   mergeGuard = import ./merge-guard.nix { inherit pkgs; };
+  addGuard = import ./add-guard.nix { inherit pkgs; };
   github = import ./github-app.nix { inherit pkgs; };
 
   tokenBoxes = lib.filter (id: id.github.installationId != null) (lib.attrValues ids);
@@ -135,6 +136,7 @@ let
           sessionStartHook = lib.getExe runTrailers.sessionStart;
           kmSessionStartHook = lib.getExe km.sessionStart;
           mergeGuardHook = lib.getExe mergeGuard;
+          addGuardHook = lib.getExe addGuard;
           runCaptureHook = lib.getExe runCapture.capture;
         }
         ++ [
