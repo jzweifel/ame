@@ -6,6 +6,8 @@
   stacks,
   # The KM tools from ./km.nix.
   km,
+  # ame-handoff from ./handoff.nix, which the handoff and resume skills call.
+  handoff,
 }:
 let
   inherit (pkgs) lib;
@@ -248,6 +250,7 @@ let
     # Every write to ~/km goes through ame-km. km-init seeds a new KM repo.
     km.ameKm
     km.kmInit
+    handoff
     jq
     nix
     claude-code

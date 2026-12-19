@@ -151,6 +151,14 @@
             # Without a rev, as in the box image, so km-init takes the commit from AME_REV.
             km = import ./lib/km.nix { pkgs = pkgsFor system; };
           };
+          handoff = import ./tests/handoff.nix {
+            inherit pkgs;
+            km = kmFor system;
+            handoff = import ./lib/handoff.nix {
+              inherit pkgs;
+              inherit (kmFor system) ameKm;
+            };
+          };
           run-capture = import ./tests/run-capture.nix {
             inherit pkgs;
             km = kmFor system;

@@ -25,8 +25,8 @@ Your run id is `$AME_RUN`, the Claude Code session id. It is also the `AME-Run` 
 | Path | You may |
 |---|---|
 | `charters/<id>.md` | Read it. Append to `decisions` and `open_questions` with `ame-km charter-append`. Never change `goal`, `constraints` or `status` |
-| `handoffs/…/<seq>-<your run id>.md` | Write it with `ame-km write` |
-| `handoffs/…/<seq>-<handoff's run id>.verdict-<your run id>.yaml` | Write it with `ame-km write`, after you resume from that handoff |
+| `handoffs/…/<seq>-<your run id>.md` | Write it with `ame-handoff note`, as the `handoff` skill says |
+| `handoffs/…/<seq>-<handoff's run id>.verdict-<your run id>.yaml` | Write it with `ame-handoff verdict`, as the `resume` skill says |
 | `runs/<your run id>.md` | Read it. The run capture hook writes it after each turn and when the session ends, with secrets redacted. Don't write it yourself |
 | `reports/<charter-id>/<date>-<your run id>.md` | Write it with `ame-km write` |
 | Another run's files | Read only |
