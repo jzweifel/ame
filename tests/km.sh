@@ -10,7 +10,7 @@ export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 export GIT_CONFIG_NOSYSTEM=1
 export AME_KM_RETRY_DELAY=0
 # The box that runs this may set its own KM variables.
-unset AME_KM_REPO AME_KM_MODE AME_STACK_HASH
+unset AME_KM_REPO AME_KM_MODE AME_STACK_HASH AME_REV
 git config --global init.defaultBranch master
 
 fail() {
@@ -35,6 +35,9 @@ km-init "$root/local"
 [[ $(yq .format "$root/local/.ame-km.yaml") == 1 ]] || fail "format"
 [[ -f $root/local/templates/run.md && -f $root/local/charters/.gitkeep ]] || fail "template files"
 [[ -z $(git -C "$root/local" status --porcelain) ]] || fail "km-init left changes"
+[[ $(yq .created.ame "$root/local/.ame-km.yaml") == *-template ]] || fail "created.ame without AME_REV"
+AME_REV=abc1234 km-init "$root/withrev" > /dev/null
+[[ $(yq .created.ame "$root/withrev/.ame-km.yaml") == abc1234 ]] || fail "created.ame from AME_REV"
 expect 1 km-init "$root/local"
 
 echo "== write in local mode commits and never pushes"

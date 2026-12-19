@@ -121,6 +121,8 @@ let
 
       # Upper layers: Claude Code reads its managed scope from /etc/claude-code.
       ln -sfn "$stack/managed" /etc/claude-code
+      # The secret files that run capture redacts.
+      ln -sfn "$stack/etc/ame" /etc/ame
 
       # Personal layer: refresh the user scope on every start. The layer owns these paths,
       # so edits made in the box last until the next restart.

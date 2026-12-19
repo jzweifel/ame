@@ -1,6 +1,11 @@
 # lib.mkAme: identities + layers + profile -> rendered stacks and a
 # Kubernetes manifest bundle with one box per identity.
-{ lib }:
+{
+  lib,
+  # The ame commit that this flake comes from, or null when the flake doesn't know it, as with
+  # a path: flake. The deploy hands it to the boxes, and the image never holds it.
+  rev ? null,
+}:
 let
   renderClaudeCode = import ./claude-code.nix { inherit lib; };
 
@@ -84,6 +89,10 @@ let
   tokenBoxes = lib.filter (id: id.github.installationId != null) (lib.attrValues ids);
 
   km = import ./km.nix { inherit pkgs; };
+  runCapture = import ./run-capture.nix {
+    inherit pkgs;
+    inherit (km) ameKm;
+  };
 
   # The KM settings that reach the box. A repo needs git mode, and git mode needs a repo.
   kmEnv =
@@ -126,6 +135,7 @@ let
           sessionStartHook = lib.getExe runTrailers.sessionStart;
           kmSessionStartHook = lib.getExe km.sessionStart;
           mergeGuardHook = lib.getExe mergeGuard;
+          runCaptureHook = lib.getExe runCapture.capture;
         }
         ++ [
           {
@@ -141,6 +151,11 @@ let
                 hook.ame-run-trailers = {
                   event = "prepare-commit-msg";
                   command = lib.getExe runTrailers.prepareCommitMsg;
+                };
+                # Logs each commit of a Claude Code session for its run record.
+                hook.ame-run-commit-log = {
+                  event = "post-commit";
+                  command = lib.getExe runCapture.commitLog;
                 };
               }
             );
@@ -168,6 +183,19 @@ let
           {
             path = "etc/ssh/ssh_known_hosts";
             text = lib.concatMapStrings (k: k + "\n") id.sshKnownHosts;
+          }
+          {
+            # Run capture replaces every value in these files before a transcript reaches ~/km.
+            # One glob per line.
+            path = "etc/ame/redact-sources";
+            text = ''
+              # Keys and kubeconfigs that the deploy mounts
+              /run/ame/credentials/*
+              # The GitHub App token
+              ${github.tokenFile}
+              # The Claude login
+              /home/${id.login}/.claude/.credentials.json
+            '';
           }
         ];
       env = pkgs.buildEnv {
@@ -793,6 +821,7 @@ in
     name = profile;
   };
   identities = ids;
+  inherit rev;
   # The Claude Code version in the box image, for the smoke test to check against.
   claudeCodeVersion = pkgs.claude-code.version;
   # One file that `kubectl apply -f` takes. JSON is valid YAML, so no converter is needed.

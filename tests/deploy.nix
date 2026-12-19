@@ -249,5 +249,13 @@ pkgs.testers.runNixOSTest {
         assert "already has" in out, out
         assert "Tailscale auth key" not in out, out
         assert "configured" not in out, out
+
+    with subtest("--rev passes the ame commit to each box without a new image"):
+        machine.fail("ame-deploy --rev not-a-sha --dry-run")
+        out = machine.succeed("ame-deploy --rev 0123456789abcdef --timeout 30m 2>&1")
+        assert "already has" in out, out
+        for login in ["user-a", "user-b"]:
+            pod = f"-n u-{login} box-{login}-0"
+            machine.wait_until_succeeds(f"k3s kubectl exec {pod} -c box -- printenv AME_REV | grep -x 0123456789abcdef", timeout=300)
   '';
 }
