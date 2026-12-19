@@ -147,6 +147,10 @@
           deploy = import ./tests/deploy.nix (args // { inherit (self.lib) mkDeploy; });
           smoke = import ./tests/smoke.nix (args // { inherit (self.lib) mkDeploy mkSmoke; });
           trailer-lint = import ./tests/trailer-lint.nix { inherit pkgs; };
+          add-guard = import ./tests/add-guard.nix {
+            inherit pkgs;
+            addGuard = import ./lib/add-guard.nix { inherit pkgs; };
+          };
           charter = import ./tests/charter.nix {
             inherit pkgs;
             km = kmFor system;
