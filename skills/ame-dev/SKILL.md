@@ -19,6 +19,8 @@ You work in an AME box. The box can build on the boxes' builder and deploy to th
    ```
 
    If a check fails, fix the cause and run it again. If the builder doesn't answer, say so in the PR and leave the PR in draft.
+
+   CI runs the box and deploy VM tests on every pull request. Read their results with `gh api repos/jzweifel/ame/commits/<sha>/check-runs` instead of running them locally. Run them locally only when asked.
 5. Deploy the change to the staging host. A `path:` flake doesn't know its commit, so pass it: the boxes record it in run records.
 
    ```bash

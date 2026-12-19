@@ -19,6 +19,7 @@ This document describes how the owner and Claude build AME today. It is a descri
 - **Remote Control on the owner's Mac.** Most M0 threads ran here, in the `ame` or homelab folder. A chat can use one Remote Control folder.
 - **Remote Control in a box.** Since the end of M0, threads can run in `box-user-a` (owns this repo) or `box-user-b` (owns the homelab repo). Each box runs `claude remote-control` in `~/work`, which is a git repo so that worktree mode can start.
 - **Builders.** x86_64-linux checks and VM tests run on a KVM builder VM. aarch64-linux builds run on a local Linux builder VM on the Mac, which someone must start first.
+- **CI.** GitHub Actions runs the box and deploy VM tests on every pull request and on each push to main. A box reads the results with `gh api repos/jzweifel/ame/commits/<sha>/check-runs` instead of running the VM tests itself. It runs them locally only when asked.
 
 ## The milestone loop
 
