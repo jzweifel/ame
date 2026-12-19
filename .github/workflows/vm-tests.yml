@@ -41,8 +41,10 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
 
+      # The repo uses SHA-256 git objects, which Nix can't read as a git flake, so build
+      # from the plain directory.
       - name: Build check ${{ matrix.check }}
-        run: time nix build -L --no-link .#checks.x86_64-linux.${{ matrix.check }}
+        run: time nix build -L --no-link path:.#checks.x86_64-linux.${{ matrix.check }}
 
       - name: Disk at the end
         if: always()
