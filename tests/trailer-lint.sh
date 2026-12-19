@@ -25,6 +25,8 @@ commit() {
   # Trailer lines in the middle of the message are not trailers.
   commit dddddddddd44 $'Trailers in the text\n\nAME-Run: '"$run"$'\nAME-Stack: '"$stack"$'\n'"$co"$'\n\nA last paragraph.'
   commit eeeeeeeeee55 $'Human co-author\n\nCo-Authored-By: A Person <a@example.com>\nAME-Run: '"$run"$'\nAME-Stack: '"$stack"
+  # Entire's commit hook appends its trailer to the same block, after the others.
+  commit 1212121212aa $'Entire checkpoint\n\n'"$co"$'\nAME-Run: '"$run"$'\nAME-Stack: '"$stack"$'\nEntire-Checkpoint: 01MA660P01Q71CF2WCX20Y0SRY'
   commit ffffffffff66 'Merge main' 2
 } | jq -s . > commits.json
 
@@ -39,8 +41,9 @@ row() { grep -F "| \`$1\` |" <<< "$out" || fail "no row for $1"; }
 [[ $(row cccccccccc) == "| \`cccccccccc\` | ✅ | ❌ | ✅ |" ]] || fail "bad run id"
 [[ $(row dddddddddd) == "| \`dddddddddd\` | ❌ | ❌ | ❌ |" ]] || fail "trailers in the text"
 [[ $(row eeeeeeeeee) == "| \`eeeeeeeeee\` | ❌ | ✅ | ✅ |" ]] || fail "human co-author"
+[[ $(row 1212121212) == "| \`1212121212\` | ✅ | ✅ | ✅ |" ]] || fail "entire checkpoint: $(row 1212121212)"
 if grep -q ffffffffff <<< "$out"; then fail "a merge commit was checked"; fi
-grep -qx "4 of 5 commits miss an AME trailer. Commits made in an AME box get them from its git hooks." <<< "$out" || fail "count"
+grep -qx "4 of 6 commits miss an AME trailer. Commits made in an AME box get them from its git hooks." <<< "$out" || fail "count"
 grep -q "^✅ The PR body has a \`Run record:\` line." <<< "$out" || fail "run record"
 head -1 <<< "$out" | grep -qx '<!-- ame-trailer-lint -->' || fail "marker"
 
