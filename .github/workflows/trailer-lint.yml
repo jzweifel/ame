@@ -1,14 +1,14 @@
 # Comments on each pull request whether its commits carry the AME trailers and whether its
 # body links a run record. It never fails, so it never blocks a merge.
 #
-# The repo is public, so pull requests can come from forks. pull_request_target gives this
-# job a token that can comment on those too. That token is safe here because the job never
-# runs the pull request's code: it fetches the lint script from the base commit through the
-# API, and reads the commits and the body only as data.
+# It uses plain pull_request, because GitHub blocks pull_request_target on public repos by
+# default. A pull request from a fork gets a read-only token that can't comment, so the job
+# writes the result to the run's summary instead. The job fetches the lint script from the
+# base commit, so a pull request can't change what checks it.
 name: Trailer lint
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
@@ -31,6 +31,11 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/ci/trailer-lint.sh?ref=$BASE" > "$RUNNER_TEMP/trailer-lint.sh"
-          bash "$RUNNER_TEMP/trailer-lint.sh" --repo "$REPO" --pr "$PR" --post
+          if [[ $HEAD_REPO == "$REPO" ]]; then
+            bash "$RUNNER_TEMP/trailer-lint.sh" --repo "$REPO" --pr "$PR" --post
+          else
+            bash "$RUNNER_TEMP/trailer-lint.sh" --repo "$REPO" --pr "$PR" >> "$GITHUB_STEP_SUMMARY"
+          fi

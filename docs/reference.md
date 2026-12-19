@@ -177,7 +177,7 @@ This repo uses SHA-256 git objects, which the Nix git fetcher can't open yet. Us
 nix flake check path:.
 ```
 
-The `Trailer lint` workflow comments on each pull request. It says whether each commit carries a model `Co-Authored-By`, `AME-Run: <uuid>` and `AME-Stack: <hash>`, and whether the body has a `Run record:` line with a run id, or `Run record: none (KM off)`. It updates its one comment on each push or edit, and never fails, so it never blocks a merge. It runs on `pull_request_target`, so it can comment on pull requests from forks. It never runs their code: it fetches `ci/trailer-lint.sh` from the base commit and reads the commits and the body through the API. Run the same check by hand, without posting:
+The `Trailer lint` workflow comments on each pull request. It says whether each commit carries a model `Co-Authored-By`, `AME-Run: <uuid>` and `AME-Stack: <hash>`, and whether the body has a `Run record:` line with a run id, or `Run record: none (KM off)`. It updates its one comment on each push or edit, and never fails, so it never blocks a merge. It runs on `pull_request`. On a pull request from a fork, the token can't comment, so the lint writes its result to the run's summary instead. It fetches `ci/trailer-lint.sh` from the base commit and reads the commits and the body through the API. Run the same check by hand, without posting:
 
 ```bash
 bash ci/trailer-lint.sh --repo <owner>/<repo> --pr <number>
