@@ -82,6 +82,8 @@ let
     AME_RUN=r2 ame-handoff verdict $charter 1 reject --gap 'Missed the failing test'
     grep -qx 'verdict: reject' ~/km/handoffs/$charter/1-r1.verdict-r2.yaml
     [[ $(git -C ~/km log -1 --format=%B | grep '^AME-Run:') == 'AME-Run: r2' ]]
+    # The verdict log counts it, and every handoff has a valid verdict.
+    grep -qx 'with a valid verdict: 1 (approved 0, rejected 1)' <<< "$(ame-handoff log --check)"
   '';
   dockerEnv = pkgs.writeText "docker-env.jq" ''
     .items[]

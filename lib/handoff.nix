@@ -1,6 +1,7 @@
 # The helper behind the handoff and resume skills. It numbers handoff notes, gathers what a
-# fresh session reads before it resumes, and writes the verdict file beside the note. Every
-# write goes through ame-km, so a run writes only files that hold its own run id.
+# fresh session reads before it resumes, writes the verdict file beside the note, and reads
+# the verdicts back as a log. Every write goes through ame-km, so a run writes only files
+# that hold its own run id.
 {
   pkgs,
   # ame-km from ./km.nix.
@@ -15,8 +16,10 @@ pkgs.writeShellApplication {
     coreutils
     findutils
     gawk
+    git
     gnugrep
     gnused
+    jq
     yq-go
   ];
   text = ''
@@ -28,6 +31,7 @@ pkgs.writeShellApplication {
     usage: ame-handoff note <charter-id>              note on stdin; prints the path it wrote
            ame-handoff context <charter-id>           what /resume reads
            ame-handoff verdict <charter-id> <seq> approve|reject [--gap <text>]...
+           ame-handoff log [--charter <id>] [--since <date>] [--json] [--check]
     EOF
       exit 2
     }
@@ -213,12 +217,102 @@ pkgs.writeShellApplication {
       echo "$out]"
     }
 
+    # Prints the verdicts of one note as JSON lines: the file, the resume run in its name,
+    # and its YAML as JSON, or null when it doesn't parse.
+    verdicts_of() {
+      local dir=$1 base=$2 v name resume data
+      for v in "$dir/$base".verdict-*.yaml; do
+        [[ -e $v ]] || continue
+        name=$(basename "$v")
+        resume=''${name#"$base".verdict-}
+        resume=''${resume%.yaml}
+        data=$(yq -o json -I 0 '.' "$v" 2> /dev/null) || data=null
+        [[ -n $data ]] || data=null
+        jq -nc --arg file "''${v#"$km"/}" --arg run "$resume" --argjson data "$data" '{file: $file, run: $run, data: $data}'
+      done | jq -sc .
+    }
+
+    # The verdict log reads ~/km and writes nothing. Verdicts reach it only through
+    # `ame-handoff verdict`, which writes through ame-km.
+    cmd_log() {
+      local only="" since="" format=text check=false
+      while (($#)); do
+        case $1 in
+          --charter)
+            [[ $# -ge 2 ]] || usage
+            only=$2
+            check_charter "$only"
+            shift 2
+            ;;
+          --since)
+            [[ $# -ge 2 && $2 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2} ]] || die "--since takes a date, such as 2026-12-01" 2
+            since=$2
+            shift 2
+            ;;
+          --json)
+            format=json
+            shift
+            ;;
+          --check)
+            check=true
+            shift
+            ;;
+          *) usage ;;
+        esac
+      done
+      [[ -d $km ]] || die "there is no $km"
+
+      local dir charter seq from f created reason name base
+      gathered=$(mktemp)
+      trap 'rm -f "$gathered"' EXIT
+      for dir in "$km"/handoffs/*/; do
+        [[ -d $dir ]] || continue
+        dir=''${dir%/}
+        charter=$(basename "$dir")
+        [[ -z $only || $charter == "$only" ]] || continue
+        while IFS=$'\t' read -r seq from f; do
+          [[ -n $f ]] || continue
+          # When the note was first committed, in UTC, so dates compare as text.
+          created=$(TZ=UTC git -C "$km" log --diff-filter=A --date=iso-strict-local --format=%cd -1 -- "''${f#"$km"/}" 2> /dev/null || true)
+          reason=$(yq --front-matter=extract '.reason // ""' "$f" 2> /dev/null || true)
+          jq -nc --arg charter "$charter" --argjson seq "$((10#$seq))" --arg from "$from" \
+            --arg reason "$reason" --arg created "$created" --argjson verdicts "$(verdicts_of "$dir" "$seq-$from")" \
+            '{charter: $charter, seq: $seq, from_run: $from, reason: (if $reason == "" then null else $reason end),
+              created: (if $created == "" then null else $created end), orphan: false, verdicts: $verdicts}'
+        done < <(notes "$charter") >> "$gathered"
+        # A verdict whose note is gone counts against the log.
+        for f in "$dir"/*.verdict-*.yaml; do
+          [[ -e $f ]] || continue
+          name=$(basename "$f")
+          base=''${name%%.verdict-*}
+          [[ ! -e $dir/$base.md ]] || continue
+          [[ $base =~ ^([0-9]+)-(.+)$ ]] || continue
+          jq -nc --arg charter "$charter" --argjson seq "$((10#''${BASH_REMATCH[1]}))" --arg from "''${BASH_REMATCH[2]}" \
+            --argjson verdicts "$(verdicts_of "$dir" "$base")" \
+            '{charter: $charter, seq: $seq, from_run: $from, orphan: true, verdicts: $verdicts}'
+        done | sort -u >> "$gathered"
+      done
+
+      local out
+      out=$(jq -rs --arg format "$format" --arg since "$since" -f ${./verdict-log.jq} "$gathered")
+      printf '%s\n' "$out"
+      if $check; then
+        local s
+        s=$(jq -rs --arg format json --arg since "$since" -f ${./verdict-log.jq} "$gathered" | jq -s 'last.summary')
+        if [[ $(jq '.missing + .invalid_verdicts + .orphan_verdicts' <<< "$s") != 0 ]]; then
+          echo "ame-handoff: the log has handoffs without a verdict, or verdicts that aren't valid" >&2
+          exit 1
+        fi
+      fi
+    }
+
     cmd=''${1:-}
     (($# == 0)) || shift
     case $cmd in
       note) cmd_note "$@" ;;
       context) cmd_context "$@" ;;
       verdict) cmd_verdict "$@" ;;
+      log) cmd_log "$@" ;;
       *) usage ;;
     esac
   '';

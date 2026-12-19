@@ -1,5 +1,5 @@
 # Checks ame-handoff without a VM: numbering notes, refusing bad notes, what /resume reads,
-# and verdict files. Needs ame-handoff, ame-km, km-init, git and yq on PATH.
+# verdict files and the verdict log. Needs ame-handoff, ame-km, km-init, git, jq and yq on PATH.
 # Runs in an empty scratch directory.
 set -euo pipefail
 
@@ -120,8 +120,52 @@ grep -q "begin data: $v" <<< "$ctx" || fail "context shows earlier verdicts"
 out=$(note | ame-handoff note $charter)
 [[ $out == "$km/handoffs/$charter/3-$c.md" ]] || fail "third note path: $out"
 
+echo "== the verdict log lists, counts and checks verdicts"
+d=0d0d0d0d-1111-4222-8333-444455556666
+e=0e0e0e0e-1111-4222-8333-444455556666
+log=9-verdict-log
+note | AME_RUN=$a ame-handoff note $log > /dev/null
+note | AME_RUN=$b ame-handoff note $log > /dev/null
+note | AME_RUN=$c ame-handoff note $log > /dev/null
+note | AME_RUN=$d ame-handoff note $log > /dev/null
+AME_RUN=$b ame-handoff verdict $log 1 approve > /dev/null
+AME_RUN=$c ame-handoff verdict $log 2 reject --gap "Missed the test" > /dev/null
+# Written by hand, as only raw git can: a reject without a gap, named for another run, and a
+# verdict whose note doesn't exist.
+printf 'verdict: reject\ngaps: []\nto_run: %s\ndecided_by: owner\nrecorded_by: %s\nat: "2026-12-18T10:00:00Z"\n' "$a" "$a" \
+  > "$km/handoffs/$log/4-$d.verdict-$e.yaml"
+printf 'verdict: approve\ngaps: []\nto_run: %s\ndecided_by: owner\nrecorded_by: %s\nat: "2026-12-18T10:00:00Z"\n' "$e" "$e" \
+  > "$km/handoffs/$log/7-$a.verdict-$e.yaml"
+git -C "$km" add handoffs && git -C "$km" commit -q -m "by hand"
+
+out=$(ame-handoff log --charter $log)
+grep -qx "$log 1 $a approved reason=context" <<< "$out" || fail "approved line: $out"
+grep -qx "$log 2 $b rejected reason=context gaps=1" <<< "$out" || fail "rejected line"
+grep -qx "$log 3 $c missing reason=context" <<< "$out" || fail "missing line"
+grep -qx "$log 4 $d invalid reason=context" <<< "$out" || fail "invalid line"
+grep -q "a reject names no gap; to_run is not the run in the file name" <<< "$out" || fail "problems"
+grep -qx "$log 7 $a orphan" <<< "$out" || fail "orphan line"
+grep -qx "handoffs: 4" <<< "$out" || fail "handoff count"
+grep -qx "with a valid verdict: 2 (approved 1, rejected 1)" <<< "$out" || fail "logged count"
+grep -qx "without a verdict: 1" <<< "$out" || fail "missing count"
+grep -qx "invalid verdicts: 1" <<< "$out" || fail "invalid count"
+grep -qx "verdicts without a note: 1" <<< "$out" || fail "orphan count"
+expect 1 ame-handoff log --charter $log --check
+json=$(ame-handoff log --charter $log --json)
+[[ $(jq -s 'last.summary | [.handoffs, .logged, .missing] | join(" ")' -r <<< "$json") == "4 2 1" ]] || fail "json summary"
+[[ $(jq -s -r '.[1].verdicts[0].gaps[0]' <<< "$json") == "Missed the test" ]] || fail "json gaps"
+[[ $(jq -s -r '.[0].created' <<< "$json") =~ ^2[0-9]{3}-[0-9]{2}-[0-9]{2}T ]] || fail "created"
+# The earlier sections' charter has notes 1 to 3. Only note 2 has verdicts.
+grep -qx "handoffs: 3" <<< "$(ame-handoff log --charter $charter)" || fail "other charter"
+grep -qx "handoffs: 7" <<< "$(ame-handoff log)" || fail "all charters"
+grep -qx "handoffs: 0" <<< "$(ame-handoff log --since 2999-01-01)" || fail "since"
+expect 2 ame-handoff log --since yesterday
+AME_RUN=$c ame-handoff verdict $charter 1 approve > /dev/null
+AME_RUN=$a ame-handoff verdict $charter 3 approve > /dev/null
+ame-handoff log --charter $charter --check > /dev/null || fail "a complete log fails the check"
+
 echo "== KM off"
-for args in "note $charter" "context $charter" "verdict $charter 1 approve"; do
+for args in "note $charter" "context $charter" "verdict $charter 1 approve" "log"; do
   # shellcheck disable=SC2086
   AME_KM_MODE=off expect 5 ame-handoff $args < /dev/null
 done
