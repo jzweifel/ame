@@ -1,0 +1,36 @@
+# Comments on each pull request whether its commits carry the AME trailers and whether its
+# body links a run record. It never fails, so it never blocks a merge.
+#
+# The repo is public, so pull requests can come from forks. pull_request_target gives this
+# job a token that can comment on those too. That token is safe here because the job never
+# runs the pull request's code: it fetches the lint script from the base commit through the
+# API, and reads the commits and the body only as data.
+name: Trailer lint
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: trailer-lint-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Comment on the trailers
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/ci/trailer-lint.sh?ref=$BASE" > "$RUNNER_TEMP/trailer-lint.sh"
+          bash "$RUNNER_TEMP/trailer-lint.sh" --repo "$REPO" --pr "$PR" --post
