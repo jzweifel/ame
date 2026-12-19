@@ -2,8 +2,9 @@
 # commits only a path that the calling run owns, then rebases and pushes.
 # `km-init` seeds a new KM repo from the template in km/template.
 # rev names the ame commit that the template comes from, so a KM repo records its origin.
-# Without one, as in the box image, the template's store path names it instead, so a new
-# ame commit that leaves the template alone doesn't change the image.
+# The box image holds no commit, so that a new commit that leaves the template alone doesn't
+# change the image. In a box, the deploy passes the commit as AME_REV. Without either, the
+# template's store path names it.
 {
   pkgs,
   rev ? null,
@@ -11,7 +12,7 @@
 let
   inherit (pkgs) lib;
   template = ../km/template;
-  origin = if rev != null then rev else baseNameOf "${template}";
+  origin = if rev != null then rev else "\${AME_REV:-${baseNameOf "${template}"}}";
 
   # The layout version that this ame-km reads and writes. A template change that moves or
   # renames a field bumps it, and ame-km then refuses repos with a newer one.
@@ -97,7 +98,7 @@ let
         git -C "$dir" config branch.main.remote origin
         git -C "$dir" config branch.main.merge refs/heads/main
       fi
-      MODE=$mode AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) REV=${origin} \
+      MODE=$mode AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) REV="${origin}" \
         yq -i '.mode = strenv(MODE) | .created = {"at": strenv(AT), "ame": strenv(REV)}' "$dir/.ame-km.yaml"
 
       git -C "$dir" add -- .

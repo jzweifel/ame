@@ -4,6 +4,7 @@ identity: ""
 box: ""
 charter: ""
 stack: ""
+ame: ""
 model: ""
 started: null
 ended: null
@@ -12,4 +13,6 @@ commits: []
 prs: []
 smoke: null
 redaction: ""
+redacted: {}
+transcript: ""
 ---

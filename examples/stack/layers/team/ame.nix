@@ -8,4 +8,6 @@
   permissions.allow = [ "Bash(nix flake check:*)" ];
   skills.hello = ../../skills/hello;
   skills.km = ../../../../skills/km;
+  skills.handoff = ../../../../skills/handoff;
+  skills.resume = ../../../../skills/resume;
 }

@@ -29,7 +29,10 @@
     in
     {
       lib = {
-        mkAme = import ./lib/mk-ame.nix { inherit (nixpkgs) lib; };
+        mkAme = import ./lib/mk-ame.nix {
+          inherit (nixpkgs) lib;
+          rev = self.rev or self.dirtyRev or null;
+        };
         # The deploy command for a mkAme result. A consumer exposes it as its apps.deploy.
         mkDeploy = import ./lib/deploy.nix;
         # The smoke test for a mkAme result and its deploy command.
@@ -149,7 +152,28 @@
           };
           km = import ./tests/km.nix {
             inherit pkgs;
+            # Without a rev, as in the box image, so km-init takes the commit from AME_REV.
+            km = import ./lib/km.nix { pkgs = pkgsFor system; };
+          };
+          handoff = import ./tests/handoff.nix {
+            inherit pkgs;
             km = kmFor system;
+            handoff = import ./lib/handoff.nix {
+              inherit pkgs;
+              inherit (kmFor system) ameKm;
+            };
+          };
+          friction = import ./tests/friction.nix {
+            inherit pkgs;
+            friction = import ./lib/friction.nix { inherit pkgs; };
+          };
+          run-capture = import ./tests/run-capture.nix {
+            inherit pkgs;
+            km = kmFor system;
+            runCapture = import ./lib/run-capture.nix {
+              inherit pkgs;
+              inherit (kmFor system) ameKm;
+            };
           };
         }
       );

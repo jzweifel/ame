@@ -62,8 +62,14 @@ pkgs.writeShellApplication {
       --context CTX     The kubectl context. Without it, --load k3s runs 'k3s kubectl' on
                         the node, and the other modes use the current context.
 
+    Boxes:
+      --rev SHA         The ame commit that this deploy comes from. Each box gets it as AME_REV,
+                        and records it in run records and in a new local ~/km. The image stays
+                        the same. The default is \$AME_DEPLOY_REV, then the flake's own commit,
+                        if it knows one.
+
     Other:
-      --dry-run         Check that the cluster is reachable and that it knows every kind in
+      --dry-run        Check that the cluster is reachable and that it knows every kind in
                         the bundle. Loads no image and changes nothing.
       --no-wait         Don't wait for the boxes to roll out.
       --timeout DUR     How long to wait for each box (default 5m).
@@ -72,6 +78,7 @@ pkgs.writeShellApplication {
     }
 
     load="" ssh_host="" context="" dry_run=false wait=true timeout=5m
+    rev=''${AME_DEPLOY_REV:-${lib.optionalString (ame.rev != null) ame.rev}}
     set -- ${lib.escapeShellArgs defaultFlags} "$@"
     while (($#)); do
       case $1 in
@@ -81,6 +88,7 @@ pkgs.writeShellApplication {
         --dry-run) dry_run=true; shift ;;
         --no-wait) wait=false; shift ;;
         --timeout) timeout=''${2:?--timeout needs a duration}; shift 2 ;;
+        --rev) rev=''${2:?--rev needs a commit}; shift 2 ;;
         -h | --help) usage; exit 0 ;;
         *) echo "ame-deploy: unknown option $1" >&2; usage >&2; exit 2 ;;
       esac
@@ -91,6 +99,10 @@ pkgs.writeShellApplication {
       "") echo "ame-deploy: choose an image target with --load" >&2; exit 2 ;;
       *) echo "ame-deploy: unknown --load mode $load" >&2; exit 2 ;;
     esac
+    if [[ -n $rev && ! $rev =~ ^[0-9a-f]{7,64}(-dirty)?$ ]]; then
+      echo "ame-deploy: --rev takes a commit SHA, not $rev" >&2
+      exit 2
+    fi
     if [[ -n $ssh_host && $load != k3s ]]; then
       echo "ame-deploy: --ssh only works with --load k3s" >&2
       exit 2
@@ -115,6 +127,21 @@ pkgs.writeShellApplication {
       else
         kubectl "$@"
       fi
+    }
+
+    # The commit goes into each box's environment at apply time, so a new commit that leaves
+    # the image alone doesn't rebuild it.
+    bundle() {
+      if [[ -z $rev ]]; then
+        cat ${ame.bundle}
+        return
+      fi
+      jq --arg rev "$rev" '
+        .items |= map(
+          if .kind == "StatefulSet" then
+            .spec.template.spec.containers |= map(
+              if .name == "box" then .env = ([.env[] | select(.name != "AME_REV")] + [{name: "AME_REV", value: $rev}]) else . end)
+          else . end)' ${ame.bundle}
     }
 
     # The archive is gzipped, and ctr import only takes a plain tar, so every loader gets one.
@@ -157,7 +184,7 @@ pkgs.writeShellApplication {
     '') secrets}
 
     echo "ame-deploy: applying the ${ame.profile.name} bundle"
-    kube "''${apply[@]}" < ${ame.bundle}
+    bundle | kube "''${apply[@]}"
 
     ${lib.optionalString (ame.profile.tailscale && tailscaleAuthKeyCommand != null) ''
       for login in ${lib.escapeShellArgs logins}; do

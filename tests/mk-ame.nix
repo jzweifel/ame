@@ -167,6 +167,14 @@ assert fails
         amended=$(git -C repo log -1 --format=%B)
         test "$(grep -c -i "^co-authored-by:" <<< "$amended")" = 1
         test "$(grep -c "^AME-Run: run-1$" <<< "$amended")" = 1
+        # The post-commit hook logs each of the run's commits, the amend too, for its run record.
+        test "$(wc -l < $TMPDIR/.local/state/ame/runs/run-1/commits)" = 3
+
+        # Run capture runs when a turn stops and when the session ends, and redacts the files that the stack lists.
+        check $a/managed/managed-settings.json '.hooks.Stop[0].hooks[0].command == .hooks.SessionEnd[0].hooks[0].command'
+        check $a/managed/managed-settings.json '.hooks.Stop[0].hooks[0].command | endswith("/bin/ame-run-capture")'
+        grep -qx '/run/ame/credentials/\*' $a/etc/ame/redact-sources
+        grep -qx '/run/ame/github/token' $a/etc/ame/redact-sources
 
         # The merge guard blocks merges, approvals, protection changes and pushes to main, and lets other commands through.
         guard=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command' $a/managed/managed-settings.json)
@@ -204,6 +212,8 @@ assert fails
 
         # The km skill ships in the team layer, and the KM hook runs at session start.
         test -f $a/managed/.claude/skills/km/SKILL.md
+        test -f $a/managed/.claude/skills/handoff/SKILL.md
+        test -f $a/managed/.claude/skills/resume/SKILL.md
         grep -q "km skill" $a/managed/CLAUDE.md
         kmhook=$(jq -r '.hooks.SessionStart[0].hooks[1].command' $a/managed/managed-settings.json)
         # With KM off it says nothing. With a broken ~/km it names the problem, and it never fails the session.

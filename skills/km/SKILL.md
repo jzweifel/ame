@@ -25,9 +25,9 @@ Your run id is `$AME_RUN`, the Claude Code session id. It is also the `AME-Run` 
 | Path | You may |
 |---|---|
 | `charters/<id>.md` | Read it. Append to `decisions` and `open_questions` with `ame-km charter-append`. Never change `goal`, `constraints` or `status` |
-| `handoffs/…/<seq>-<your run id>.md` | Write it with `ame-km write` |
-| `handoffs/…/<seq>-<handoff's run id>.verdict-<your run id>.yaml` | Write it with `ame-km write`, after you resume from that handoff |
-| `runs/<your run id>.md` | Write it with `ame-km write` |
+| `handoffs/…/<seq>-<your run id>.md` | Write it with `ame-handoff note`, as the `handoff` skill says |
+| `handoffs/…/<seq>-<handoff's run id>.verdict-<your run id>.yaml` | Write it with `ame-handoff verdict`, as the `resume` skill says. `ame-handoff log` lists and checks all verdicts |
+| `runs/<your run id>.md` | Read it. The run capture hook writes it after each turn and when the session ends, with secrets redacted. Don't write it yourself |
 | `reports/<charter-id>/<date>-<your run id>.md` | Write it with `ame-km write` |
 | Another run's files | Read only |
 | `templates/`, `README.md`, `.ame-km.yaml`, `.gitleaks.toml` | Read only. They change only through a template change in the `ame` repo |
@@ -37,7 +37,7 @@ Your run id is `$AME_RUN`, the Claude Code session id. It is also the `AME-Run` 
 Don't run `git` in `~/km`. Other sessions in this box write there at the same time, and `ame-km` holds a lock, commits only your path, then rebases and pushes.
 
 ```bash
-ame-km write runs/$AME_RUN.md --message "Record run" < record.md
+ame-km write reports/42-staging-smoke-test/$(date -u +%F)-$AME_RUN.md --message "Report" < report.md
 ame-km charter-append 42-staging-smoke-test decisions "Use a 300 s timeout"
 ame-km status
 ame-km sync

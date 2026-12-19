@@ -32,6 +32,63 @@ let
     grep -qx "AME-Run: run-1" <<< "$msg"
     grep -qx "AME-Stack: ''${AME_STACK_HASH:?}" <<< "$msg"
   '';
+  # Runs in the box over SSH: a commit and a session that print two secrets, then the
+  # SessionEnd hook as Claude Code would call it. The record must hold neither secret.
+  runCapture = pkgs.writeText "run-capture.sh" ''
+    set -euo pipefail
+    cd "$(mktemp -d)"
+    run=11111111-2222-4333-8444-555555555555
+    settings=/etc/claude-code/managed-settings.json
+    hook=$(jq -r '.hooks.SessionEnd[0].hooks[0].command' $settings)
+    [[ $(jq -r '.hooks.Stop[0].hooks[0].command' $settings) == "$hook" ]]
+    secret=$(sed -n 's/^token: //p' /run/ame/credentials/kubeconfig)
+    token=$(cat /run/ame/github/token)
+    git init -q repo
+    AME_RUN=$run git -C repo commit -q --allow-empty -m change
+    jq -nc --arg s "$secret" --arg t "$token" \
+      '{type: "assistant", timestamp: "2026-12-18T10:00:00Z", message: {model: "m", content: [{type: "text", text: ("kube " + $s + " gh " + $t)}]}}' > t.jsonl
+    jq -nc --arg p "$PWD/t.jsonl" --arg r "$run" '{hook_event_name: "SessionEnd", session_id: $r, transcript_path: $p, reason: "other"}' |
+      AME_RUN_CAPTURE_FOREGROUND=1 "$hook"
+    if [[ ''${AME_KM_MODE:-} == off ]]; then
+      [[ ! -e ~/km && ! -e ~/.local/state/ame/runs/$run ]]
+      exit 0
+    fi
+    rec=~/km/runs/$run.md
+    grep -qx 'redaction: ok' "$rec"
+    if [[ -n ''${AME_REV:-} ]]; then grep -qx "ame: $AME_REV" "$rec"; fi
+    grep -qx 'end_reason: other' "$rec"
+    grep -qF '[REDACTED:ame-kubeconfig]' "$rec"
+    grep -qF '[REDACTED:ame-token]' "$rec"
+    ! grep -qF "$secret" "$rec"
+    ! grep -qF "$token" "$rec"
+    grep -q "sha: $(git -C repo rev-parse HEAD)" "$rec"
+    [[ $(git -C ~/km log -1 --format=%s) == "Record run $run" ]]
+  '';
+  # Runs in the box over SSH: one run hands off with the handoff skill's helper, and a
+  # second run reads the note and records a reject, as the resume skill does.
+  handoff = pkgs.writeText "handoff.sh" ''
+    set -euo pipefail
+    test -f /etc/claude-code/.claude/skills/handoff/SKILL.md
+    test -f /etc/claude-code/.claude/skills/resume/SKILL.md
+    charter=37-handoff-resume
+    # Friction: a dry run, as there is no GitHub here, and a refusal of the mounted kubeconfig's secret.
+    [[ $(AME_RUN=r1 ame-friction --repo o/r --dry-run "Slow test") == "would file: Friction: Slow test" ]]
+    AME_RUN=r1 ame-friction --repo o/r --dry-run "Leaked $(sed -n 's/^token: //p' /run/ame/credentials/kubeconfig)" && exit 1
+    [[ $? == 3 ]]
+    if [[ ''${AME_KM_MODE:-} == off ]]; then
+      AME_RUN=r1 ame-handoff context $charter && exit 1
+      [[ $? == 5 ]]
+      exit 0
+    fi
+    sed 's/^state: ""/state: Built the skills/; s/^next_move: ""/next_move: Run the box test/' ~/km/templates/handoff.md |
+      AME_RUN=r1 ame-handoff note $charter
+    grep -q 'next_move: Run the box test' <<< "$(AME_RUN=r2 ame-handoff context $charter)"
+    AME_RUN=r2 ame-handoff verdict $charter 1 reject --gap 'Missed the failing test'
+    grep -qx 'verdict: reject' ~/km/handoffs/$charter/1-r1.verdict-r2.yaml
+    [[ $(git -C ~/km log -1 --format=%B | grep '^AME-Run:') == 'AME-Run: r2' ]]
+    # The verdict log counts it, and every handoff has a valid verdict.
+    grep -qx 'with a valid verdict: 1 (approved 0, rejected 1)' <<< "$(ame-handoff log --check)"
+  '';
   # Runs in the box over SSH: the charter generator drafts a charter from an issue that a fake
   # gh serves, as there is no GitHub here.
   charterGen = pkgs.writeText "charter.sh" ''
@@ -73,7 +130,7 @@ pkgs.testers.runNixOSTest {
       "docker volume create nix",
       # k3s's local-path provisioner makes new volumes world-writable.
       "chmod 777 $(docker volume inspect -f '{{.Mountpoint}}' nix)",
-      "mkdir -p /creds && echo 'apiVersion: v1' > /creds/kubeconfig",
+      "mkdir -p /creds && printf 'apiVersion: v1\\ntoken: kubeSecretForTheBoxTest0123\\n' > /creds/kubeconfig",
       "mkdir -p /github && echo -n ghs_first > /github/token",
       # A gh login left from before the App.
       "docker run --rm -v home:/home/user-a --entrypoint /bin/sh ${ame.imageRef} -c 'mkdir -p /home/user-a/.config/gh && echo oauth > /home/user-a/.config/gh/hosts.yml && printf \"[user]\\n\\tsigningkey = mine\\n[credential \\\"https://github.com\\\"]\\n\\thelper =\\n\\thelper = !/bin/.gh-wrapped auth git-credential\\n\" > /home/user-a/.gitconfig && chown -R 1000:1000 /home/user-a'",
@@ -163,7 +220,7 @@ pkgs.testers.runNixOSTest {
     # The bundle gives user-a git mode. Docker keeps the last -e for a name, so extra env picks the other modes.
     kmhook = f"{ssh} 'jq -r .hooks.SessionStart[0].hooks[1].command /etc/claude-code/managed-settings.json | sh'"
 
-    with subtest("KM off: no ~/km, and ame-km writes nothing"):
+    with subtest("KM off: no ~/km, ame-km writes nothing, and run capture is skipped"):
         machine.succeed("docker rm -f box")
         # A clone that git mode stopped mid-way could leave a partial ~/km.
         machine.succeed("docker run --rm -v home:/home/user-a --entrypoint /bin/sh ${ame.imageRef} -c 'rm -rf /home/user-a/km'")
@@ -172,10 +229,14 @@ pkgs.testers.runNixOSTest {
         machine.fail(f"{ssh} tmux list-windows -t main | grep km-clone")
         machine.succeed(f"{ssh} 'AME_RUN=r1 ame-km write runs/r1.md <<< x; test $? -eq 5'")
         assert machine.succeed(kmhook).strip() == ""
+        machine.succeed(f"ssh {ssh_args} bash -s < ${runCapture}")
+        machine.succeed(f"ssh {ssh_args} bash -s < ${handoff}")
 
-    with subtest("KM local: ~/km comes from the template, and ame-km commits without a remote"):
+    with subtest("KM local: ~/km comes from the template, ame-km commits without a remote, and a run leaves a redacted record"):
         machine.succeed("docker rm -f box")
-        start("-e AME_KM_MODE=local -e AME_KM_REPO=")
+        # The deploy passes the ame commit as AME_REV.
+        start("-e AME_KM_MODE=local -e AME_KM_REPO= -e AME_REV=0123456789abcdef")
+        machine.succeed(f"{ssh} \"grep -q 'ame: 0123456789abcdef' km/.ame-km.yaml\"")
         assert machine.succeed(f"{ssh} stat -c %U km km/.git").split() == ["user-a", "user-a"]
         assert machine.succeed(f"{ssh} git -C km symbolic-ref --short HEAD").strip() == "main"
         machine.succeed(f"{ssh} \"grep -qx 'mode: local' km/.ame-km.yaml\"")
@@ -186,18 +247,20 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"{ssh} 'AME_RUN=r1 ame-km write runs/r2.md <<< x; test $? -eq 3'")
         machine.succeed(f"{ssh} 'ame-km status | grep -q \"local, not backed up\"'")
         assert machine.succeed(kmhook).strip() == ""
+        machine.succeed(f"ssh {ssh_args} bash -s < ${runCapture}")
+        machine.succeed(f"ssh {ssh_args} bash -s < ${handoff}")
         machine.succeed(f"ssh {ssh_args} bash -s < ${charterGen}")
 
     with subtest("a box never touches an existing ~/km, whatever the mode"):
         machine.succeed("docker rm -f box")
         start("-e AME_KM_MODE=off -e AME_KM_REPO=")
-        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "3"
+        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "6"
         machine.succeed(f"{ssh} 'ame-km status; test $? -eq 5'")
         machine.succeed("docker rm -f box")
         # Git mode with a local ~/km: no clone, and the hook tells the session to adopt.
         start()
         machine.fail(f"{ssh} tmux list-windows -t main | grep km-clone")
-        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "3"
+        assert machine.succeed(f"{ssh} git -C km rev-list --count HEAD").strip() == "6"
         assert "ame-km adopt" in machine.succeed(kmhook)
 
     # Remote Control can't sign in here, so check where it runs: a home directory's trust is never saved.

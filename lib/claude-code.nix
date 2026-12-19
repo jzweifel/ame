@@ -59,6 +59,8 @@ in
   kmSessionStartHook,
   # Command that refuses Bash commands that merge or approve pull requests.
   mergeGuardHook,
+  # Command that writes the run record to ~/km, from the Stop and SessionEnd hooks.
+  runCaptureHook,
 }:
 [
   (json "managed/managed-settings.json" (
@@ -87,6 +89,27 @@ in
             {
               type = "command";
               command = mergeGuardHook;
+            }
+          ];
+        }
+      ];
+      # Both hand the capture to a background worker, so neither delays the session.
+      hooks.Stop = [
+        {
+          hooks = [
+            {
+              type = "command";
+              command = runCaptureHook;
+            }
+          ];
+        }
+      ];
+      hooks.SessionEnd = [
+        {
+          hooks = [
+            {
+              type = "command";
+              command = runCaptureHook;
             }
           ];
         }
