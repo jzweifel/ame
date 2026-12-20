@@ -1,9 +1,9 @@
 # DDD-0003 definition of done: staging checks
 
-- Date: 2026-12-19
+- Date: 2026-12-19, check B rerun 2026-12-20
 - Design: [DDD-0003](../design/ddd-0003-km-seed-and-km-optional-boxes.md), definition of done
 - Charter: issue #54
-- Result: **Check A passes. Check B passes for the helpers but not for `/handoff` itself.** The staging box without KM has no `/handoff` skill and no Claude login.
+- Result: **Both checks pass.** Check B first failed on 2026-12-19, because stg-b had no `/handoff` skill and no Claude login. It passed on 2026-12-20, after stg-b got a skills-only layer and the owner logged in.
 
 ## Question
 
@@ -80,14 +80,40 @@ claude -p "say ok"
 
 The helpers take the exit 5 path that the skill's "When KM is off" section starts from. But `/handoff` can't print its note on stg-b, because stg-b has no `/handoff`. And no session can run there until a person logs in.
 
-**Not passed.** The DoD box stays open.
+**Not passed on 2026-12-19.** The rerun below closes it.
 
-## What would close check B
+## Check B, rerun on 2026-12-20
 
-Two changes, and the owner should pick:
+The owner chose to close the gap in two steps:
 
-1. Give stg-b the `ame` team layer in `examples/staging`, so it gets the `km` and `handoff` skills. stg-b would then no longer test a box with only the company layer. The other choice is a new team layer that holds only the skills.
-2. Log in Claude on stg-b once, then run `/handoff` in a session there and check that the note prints in a fenced block.
+1. stg-b got a new team layer, `examples/staging/layers/team/skills.nix`. It holds only the `km`, `handoff` and `resume` skills, with no packages, permissions or instructions. stg-b keeps `km.mode = "off"`. The box deployed this branch to ame-stg, and `smoke --identity stg-b` passed.
+2. The owner logged Claude in on stg-b with `claude auth login` in the box's tmux session.
+
+Then the box ran a real Claude session on stg-b, as the box user with the session environment, in an empty folder:
+
+```bash
+claude -p --output-format json \
+  --allowedTools "Bash(ame-km status)" "Bash(ame-km:*)" "Bash(ame-friction:*)" "Bash(ame-handoff:*)" \
+  -- "/handoff 54-km-dod-wrapup"
+```
+
+| Step | Result |
+|---|---|
+| Skills | `/etc/claude-code/.claude/skills` holds `km`, `handoff` and `resume`. |
+| `claude auth status` | Logged in with a claude.ai account. |
+| The session | Exit 0, 6 turns, no error. It ran `ame-km status`, saw exit 5, and took the skill's "When KM is off" path. |
+| The note | Printed in the session, in a fenced block, with the charter id, state, next move, open questions and friction. The session said that nothing was written to disk. |
+| Stage report | Skipped, as the skill says. |
+| Friction | `ame-friction` exited 2: the empty folder has no GitHub remote, and staging boxes have no GitHub App. The session listed the items in its answer instead. |
+| `~/km` after | Still absent. |
+
+Three small things showed up. None blocks the check.
+
+- The session had nothing to hand off, so no `reason` value fit. It said so in the field rather than pick one.
+- `--allowedTools` refused the session's first two compound commands, such as `ame-km status; echo "exit=$?"`. It then ran `ame-km status` alone.
+- Friction can't be filed from a staging box. That is expected with no GitHub App.
+
+**Pass.**
 
 ## Other DoD items
 
