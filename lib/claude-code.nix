@@ -59,6 +59,8 @@ in
   kmSessionStartHook,
   # Command that refuses Bash commands that merge or approve pull requests.
   mergeGuardHook,
+  # Command that refuses bulk git add, so agents stage files by name.
+  addGuardHook,
   # Command that writes the run record to ~/km, from the Stop and SessionEnd hooks.
   runCaptureHook,
 }:
@@ -89,6 +91,10 @@ in
             {
               type = "command";
               command = mergeGuardHook;
+            }
+            {
+              type = "command";
+              command = addGuardHook;
             }
           ];
         }
