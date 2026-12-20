@@ -59,6 +59,24 @@ def meta:
       started: ($times | first),
       last: ($times | last),
       branch: ([$all[] | .gitBranch | safe("^[A-Za-z0-9._/-]+$") // empty] | last),
+      # Charter ids that the session named to the charter tools, oldest first: the KM
+      # helpers it ran, and /resume or /handoff, typed or called as a skill. The last one
+      # is the charter the session worked on when it stopped.
+      charters: [
+        $all[]
+        | if .type == "assistant" then
+            .message.content | arrays | .[] | select(.type == "tool_use")
+            | if .name == "Bash" then
+                .input.command | strings
+                | scan("\\b(?:ame-handoff\\s+(?:note|context|verdict)|ame-km\\s+charter-append)\\s+([0-9]+-[a-z0-9][a-z0-9-]*)(?![A-Za-z0-9_/.-])")[0]
+              elif .name == "Skill" and (.input.skill | strings | test("^(resume|handoff)$")) then
+                .input.args | strings | capture("^\\s*(?<id>[0-9]+-[a-z0-9][a-z0-9-]*)(\\s|$)").id
+              else empty end
+          elif .type == "user" then
+            .message.content | strings
+            | capture("<command-name>/?(resume|handoff)</command-name>[\\s\\S]*<command-args>\\s*(?<id>[0-9]+-[a-z0-9][a-z0-9-]*)\\s*</command-args>").id
+          else empty end
+      ],
       # PRs that the session opened or changed, from the gh commands and what they printed.
       prs: [
         $bash[]

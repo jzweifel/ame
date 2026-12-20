@@ -176,6 +176,34 @@ for _ in $(seq 60); do
 done
 [[ -f $HOME/km/runs/$r4.md ]] || fail "no record from the background worker: $(cat "$HOME/.local/state/ame/runs/$r4/capture.log" 2> /dev/null)"
 
+echo "== the charter the session named wins over its branch"
+charter_of() {
+  local r=$1 t=$root/$1.jsonl
+  shift
+  : > "$t"
+  for l in "$@"; do
+    jq -nc "$l" >> "$t"
+  done
+  hook Stop "$r" "$t"
+  fm .charter "$HOME/km/runs/$r.md"
+}
+tu() { echo "{type: \"assistant\", gitBranch: \"35-run-capture\", message: {model: \"m\", content: [{type: \"tool_use\", id: \"x\", $1}]}}"; }
+got=$(charter_of 1a1a1a1a-1111-4222-8333-444455556666 \
+  '{type: "user", gitBranch: "claude/40-prefixed", message: {content: "go"}}')
+[[ $got == 40-prefixed ]] || fail "a prefixed branch: $got"
+got=$(charter_of 1b1b1b1b-1111-4222-8333-444455556666 \
+  "$(tu 'name: "Bash", input: {command: "ame-handoff note 41-named < note.md"}')" \
+  "$(tu 'name: "Skill", input: {skill: "resume", args: "42-resumed"}')" \
+  "$(tu 'name: "Bash", input: {command: "echo ame-handoff note 9-x/y"}')")
+[[ $got == 42-resumed ]] || fail "the last named charter: $got"
+got=$(charter_of 1c1c1c1c-1111-4222-8333-444455556666 \
+  "$(tu 'name: "Bash", input: {command: "ame-km charter-append 44-appended decisions x"}')" \
+  '{type: "user", message: {content: "<command-name>/resume</command-name>\n<command-message>resume</command-message>\n<command-args>43-typed</command-args>"}}')
+[[ $got == 43-typed ]] || fail "a typed /resume: $got"
+got=$(charter_of 1d1d1d1d-1111-4222-8333-444455556666 \
+  "$(tu 'name: "Skill", input: {skill: "km", args: "45-other"}')")
+[[ $got == 35-run-capture ]] || fail "another skill named a charter: $got"
+
 echo "== KM off writes nothing"
 r5=0e0e0e0e-1111-4222-8333-444455556666
 AME_KM_MODE=off hook SessionEnd "$r5" "$transcript" other

@@ -247,8 +247,9 @@ let
           printf 'The transcript is not in this record, because redaction failed: %s. It stays in the box, under ~/.claude/projects.\n' "$redact_error" > "$work/redacted.md"
         fi
 
-        # The charter is the last branch of the run that names a charter in ~/km, or that
-        # looks like a charter id, <issue>-<slug>.
+        # The charter is the last one that the session named to the charter tools. Without
+        # one, it is the last branch of the run that names a charter in ~/km, or that looks
+        # like a charter id, <issue>-<slug>. A prefix such as claude/ doesn't count.
         jq -n \
           --arg run "$run" \
           --arg login "''${AME_LOGIN:-}" \
@@ -264,13 +265,18 @@ let
           --slurpfile meta "$work/meta.json" \
           --slurpfile commits "$work/commits.json" '
             def safe($re): if type == "string" and test($re) then . else "" end;
+            def charter_id: select(type == "string" and test("^[0-9]+-[a-z0-9][a-z0-9-]*$"));
             $meta[0] as $m
             | ([$commits[0][].branch] + [$m.branch // empty] | map(select(. != "")) | reverse) as $branches
             | {
                 run_id: $run,
                 identity: ($login | safe("^[a-z0-9-]+$")),
                 box: ($login | safe("^[a-z0-9-]+$") | if . == "" then "" else "box-\(.)" end),
-                charter: (first($branches[] | select(. as $b | ($charters | index($b)) or test("^[0-9]+-[a-z0-9][a-z0-9-]*$"))) // ""),
+                charter: (
+                  ([$m.charters // [] | .[] | charter_id] | last)
+                  // first($branches[] | sub("^.*/"; "") | select(. as $b | ($charters | index($b)) or test("^[0-9]+-[a-z0-9][a-z0-9-]*$")))
+                  // ""
+                ),
                 stack: ($stack | safe("^[a-z0-9]+$")),
                 ame: ($rev | safe("^[0-9a-f]{7,64}(-dirty)?$")),
                 model: ($m.models // [] | join(", ")),
