@@ -108,44 +108,44 @@ The coordinator ticks an item when the PR or record that proves it merges, and l
 **Before the build**
 
 - [x] The owner decides D1: option A, the AME GitHub App.
-- [ ] An adversarial review of this design is done, and its findings are in the threat model.
+- [x] An adversarial review of this design is done, and its findings are in the threat model. [#18](https://github.com/jzweifel/ame/pull/18), 2026-12-14.
 - [x] The owner decides D2 (A), D3 (B) and D4 (B).
 - [x] Spikes S1 to S11 have results, and the design reflects them. See [the spike record](../reviews/m1-spikes.md).
 
 **Seed**
 
-- [ ] ame-stg runs the `ame-host` module with the `staging` profile.
-- [ ] A box builds through the builder VM and deploys to ame-stg.
-- [ ] The `team/ame` layer is live on user-a's boxes.
-- [ ] KM v0 is cloned at `~/km` in user-a's boxes.
+- [x] ame-stg runs the `ame-host` module with the `staging` profile. Live 2026-12-17; the smoke test passes there from `main`.
+- [x] A box builds through the builder VM and deploys to ame-stg. First box run, [#29](https://github.com/jzweifel/ame/pull/29), 2026-12-18.
+- [x] The `team/ame` layer is live on user-a's boxes. Since the seed deploy on 2026-12-18.
+- [x] KM v0 is cloned at `~/km` in user-a's boxes. See [the DDD-0003 checks](../spikes/ddd-0003-dod-checks.md#other-dod-items).
 - [ ] Owner review works as D1 says: spike S10's negative tests pass against the live rules on the `ame` repo.
 - [ ] No box holds a `gh` OAuth token: `gh auth status` without the App token fails in each box, and no `hosts.yml` is on a home volume.
 - [ ] D3 holds: `box-user-b` can't push to `<homelab-repo>`, or `main` there is protected.
 - [ ] The owner's OIDC user can't read Secrets in a box namespace, and the App key is in no box namespace.
 - [ ] ame0's API server writes an audit log.
-- [ ] The narrower box owner role replaces `admin` on ame0.
-- [ ] An end-to-end run from `box-user-a` goes from a change to a smoke test on ame-stg to a draft PR.
+- [x] The narrower box owner role replaces `admin` on ame0. [#20](https://github.com/jzweifel/ame/pull/20); a read-only check on ame0 on 2026-12-18 found the old admin bindings gone.
+- [x] An end-to-end run from `box-user-a` goes from a change to a smoke test on ame-stg to a draft PR. [#29](https://github.com/jzweifel/ame/pull/29), 2026-12-18.
 
 **Features**
 
-- [ ] 1. Staging smoke test
-- [ ] 2. Run record capture with pass-1 redaction
-- [ ] 3. `/handoff` and `/resume`
-- [ ] 4. Handoff verdict log
-- [ ] 5. Trailer lint Action
-- [ ] 6. Friction issues
-- [ ] 7. Charter generator
+- [x] 1. Staging smoke test. [#29](https://github.com/jzweifel/ame/pull/29)
+- [x] 2. Run record capture with pass-1 redaction. [#36](https://github.com/jzweifel/ame/pull/36)
+- [x] 3. `/handoff` and `/resume`. [#39](https://github.com/jzweifel/ame/pull/39)
+- [x] 4. Handoff verdict log. [#41](https://github.com/jzweifel/ame/pull/41)
+- [x] 5. Trailer lint Action. [#43](https://github.com/jzweifel/ame/pull/43), fixed to run in [#51](https://github.com/jzweifel/ame/pull/51)
+- [x] 6. Friction issues. [#46](https://github.com/jzweifel/ame/pull/46)
+- [x] 7. Charter generator. [#48](https://github.com/jzweifel/ame/pull/48)
 
-**Exit criteria** (see Exit measurement)
+**Exit criteria** (see Exit measurement). Measured on 2026-12-20 in [the M1 retro](../retros/m1.md#exit-measurement): the open items below did not pass.
 
 - [ ] At least 10 merged PRs, and at least 70% of merges over the last two weeks, come from AME runs with valid trailers.
 - [ ] Each of those PRs links to a run record, and the owner gets from a PR to its transcript in under a minute.
 - [ ] Agents deployed every change to ame-stg, and none touched ame0.
 - [ ] At least 20 handoffs went through `/handoff`, each with a logged verdict.
 - [ ] One bad change was caught on staging, and one ame0 rollback to the previous tag was rehearsed.
-- [ ] A manual at-rest scan of KM finds no secrets.
+- [x] A manual at-rest scan of KM finds no secrets. 2026-12-20, see [the M1 retro](../retros/m1.md#exit-measurement).
 - [ ] The owner records review time per PR.
-- [ ] The M1 retro is written, and the process document is up to date.
+- [x] The M1 retro is written, and the process document is up to date. [M1 retro](../retros/m1.md), 2026-12-20.
 
 ## Build plan
 

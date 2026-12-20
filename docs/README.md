@@ -6,7 +6,7 @@ This folder is the canonical copy, in the AME repo on GitHub.
 
 New to AME? Start with the [README](../README.md), the [architecture overview](architecture.md) and the [guides](guides/): [try it on a laptop](guides/try-it-on-a-laptop.md), [use your box](guides/use-your-box.md), [customize your stack](guides/customize-your-stack.md) and [run your own](guides/run-your-own.md). Options, outputs and deploy flags are in the [reference](reference.md).
 
-How we work: [process.md](process.md) (living). Milestone retrospectives: [retros/](retros/), starting with [M0](retros/m0.md). Design reviews and spike records: [reviews/](reviews/), starting with the [M1 design review](reviews/m1-design.md), the [M1 spikes](reviews/m1-spikes.md) and the [exec limit spike](reviews/m1-exec-limit-spike.md). Spikes on design assumptions: [spikes/](spikes/), starting with [K-S1](spikes/k-s1-km-writers.md) and its [script](spikes/k-s1-km-writers.sh). The [DDD-0003 staging checks](spikes/ddd-0003-dod-checks.md) record its definition of done.
+How we work: [process.md](process.md) (living). Milestone retrospectives: [retros/](retros/), starting with [M0](retros/m0.md) and [M1](retros/m1.md), which holds the M1 exit measurement. Design reviews and spike records: [reviews/](reviews/), starting with the [M1 design review](reviews/m1-design.md), the [M1 spikes](reviews/m1-spikes.md) and the [exec limit spike](reviews/m1-exec-limit-spike.md). Spikes on design assumptions: [spikes/](spikes/), starting with [K-S1](spikes/k-s1-km-writers.md) and its [script](spikes/k-s1-km-writers.sh). The [DDD-0003 staging checks](spikes/ddd-0003-dod-checks.md) record its definition of done.
 
 ## ADRs
 
