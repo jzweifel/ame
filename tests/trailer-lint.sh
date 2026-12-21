@@ -58,6 +58,7 @@ check_body() {
   bash "$lint" --commits commits.json --body body.txt | grep -E '^(✅|❌) The PR body'
 }
 [[ $(check_body "Run record: none (KM off)") == ✅* ]] || fail "KM off"
+[[ $(check_body "Run record: none (KM off)") == *"links no record."* ]] || fail "KM off is told apart"
 [[ $(check_body "Run record: https://github.com/user-a/km/blob/main/runs/$run.md") == ✅* ]] || fail "link"
 [[ $(check_body "Run record: none. Some other reason") == *"names no run id"* ]] || fail "unnamed"
 [[ $(check_body "No record here") == *"has no \`Run record:\` line"* ]] || fail "missing"
@@ -75,6 +76,8 @@ body "Run record: $run"
 [[ $(bash "$lint" --commits commits.json --body body.txt --summary) == '{"commits":6,"bad":4,"record":"ok"}' ]] || fail "summary"
 body "No record here"
 [[ $(bash "$lint" --commits one.json --body body.txt --summary) == '{"commits":1,"bad":0,"record":"missing"}' ]] || fail "summary, one"
+body "Run record: none (KM off)"
+[[ $(bash "$lint" --commits one.json --body body.txt --summary) == '{"commits":1,"bad":0,"record":"off"}' ]] || fail "summary, KM off"
 
 echo "== --post makes one comment, then updates it, and leaves others' comments alone"
 mkdir bin
