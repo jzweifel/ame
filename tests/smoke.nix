@@ -58,6 +58,9 @@ pkgs.runCommand "ame-smoke-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
       stg-a) stack=${ame.stacks.stg-a} ;;
       stg-b) stack=${ame.stacks.stg-b} ;;
     esac
+    # Staging boxes ship every skill in skills/, with the text of this checkout.
+    # hello is the example layer's own skill.
+    diff -r --exclude hello ${../skills} "$stack/managed/.claude/skills"
     grep -qF "$login) expected=$stack/managed/managed-settings.json" "$smoke"
     jq -e '.hooks.PreToolUse[0].matcher == "Bash" and (.hooks.SessionStart | length) == 1' \
       "$stack/managed/managed-settings.json" > /dev/null

@@ -8,14 +8,17 @@
         name = "Staging A";
         email = "stg-a@example.com";
       };
-      layers.teams = [ "ame" ];
+      layers.teams = [
+        "ame"
+        "skills"
+      ];
     };
     stg-b = {
       git = {
         name = "Staging B";
         email = "stg-b@example.com";
       };
-      # Only the skills, so /handoff can be tried with KM off.
+      # Only the skills, so they can be tried with KM off.
       layers.teams = [ "skills" ];
       # stg-a keeps a local ~/km. stg-b has none, to try AME without KM.
       km.mode = "off";
