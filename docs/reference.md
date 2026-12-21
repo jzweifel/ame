@@ -187,7 +187,7 @@ The `Trailer lint` workflow comments on each pull request. It says whether each 
 bash ci/trailer-lint.sh --repo <owner>/<repo> --pr <number>
 ```
 
-Add `--summary` to get one JSON line in place of the comment: `{"commits": 3, "bad": 0, "record": "ok"}`.
+Add `--summary` to get one JSON line in place of the comment: `{"commits": 3, "bad": 0, "record": "ok"}`. `record` is `ok` for a run id, `off` for `none (KM off)`, `unnamed` or `missing`.
 
 ## Measure the loop
 
@@ -210,9 +210,9 @@ nix run path:.#metrics -- --since 30d --until 398c0f4 --json
 
 It prints:
 
-- **Merged PRs**, and how many pass the trailer lint on every commit, with their share. It runs `ci/trailer-lint.sh --summary` on each PR, so it counts by the lint's rules.
+- **Merged PRs**, and how many an App opened with the trailers on every commit, with their share. These count as AME runs. It also prints the share of PRs from any author with trailers, apart, because a person's PR can carry trailers too. It runs `ci/trailer-lint.sh --summary` on each PR, so it counts by the lint's rules.
 - **PRs opened by a GitHub App**, such as the AME App.
-- **PRs whose body has a `Run record:` line** that the lint accepts. `Run record: none (KM off)` counts, as it does in the lint.
+- **PRs whose body links a run record** by its run id. `Run record: none (KM off)` passes the lint, but it links no record, so it is counted apart.
 - **`/review-time <minutes>` comments** on those PRs, from people only. A bot's comment doesn't count.
 - **Handoffs** from `ame-handoff log`: notes made in the window, how many have a valid verdict, and the verdict files on them. A verdict counts with its note, so a note made before `--after` doesn't count, even if its verdict came later.
 

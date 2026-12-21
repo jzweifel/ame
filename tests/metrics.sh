@@ -77,9 +77,12 @@ echo "== the default window is the last 14 days"
 out=$(m)
 is "$out" .window '{"from":"2026-12-07T00:00:00Z","to":"2026-12-21T00:00:00Z","since":"14d","after":null,"until":null}' window
 is "$out" '[.prs[].number]' '[2,3,4]' "merged PRs"
-is "$out" .trailers '{"prs":2,"share":0.667}' trailers
+# #4 has trailers, but a person opened it, so only the any-author figure counts it.
+is "$out" .trailers '{"prs":1,"share":0.333,"any_author":{"prs":2,"share":0.667}}' trailers
 is "$out" .by_app 2 "by the App"
-is "$out" .run_record '{"prs":2,"of_trailered":2}' "run record"
+# #4 says "none (KM off)": the lint passes it, but it links no record.
+is "$out" .run_record '{"prs":1,"of_trailered":1,"km_off":1}' "run record"
+is "$out" '.prs[2].run_record' '"off"' "a KM off PR"
 is "$out" .review_time '{"comments":2,"prs":2,"minutes":17}' "review time, bots don't count"
 is "$out" .handoffs '{"notes":2,"with_verdict":1,"without_verdict":1,"invalid":0,"verdict_files":1}' handoffs
 is "$out" '.prs[1]' '{"number":3,"merged_at":"2026-12-15T00:00:00Z","author":"u3","app":true,"commits":1,"bad_commits":1,"trailers":false,"run_record":"missing","review_minutes":[]}' "one PR"
@@ -110,7 +113,9 @@ is "$(AME_KM_DIR=$root/none m)" .handoffs null "no KM"
 echo "== the text output"
 out=$(ame-metrics --repo o/r --prs)
 grep -qx "Merged PRs: 3" <<< "$out" || fail "text: merged"
-grep -q "All commits pass the trailer lint: 2 (67%)" <<< "$out" || fail "text: trailers"
+grep -q "Opened by an App, with trailers on every commit: 1 (33%). The gate" <<< "$out" || fail "text: trailers"
+grep -q "Any author, with trailers on every commit: 2 (67%). Not the gate." <<< "$out" || fail "text: any author"
+grep -q "Body links a run record: 1, 1 of them App PRs with trailers. 1 more say KM was off" <<< "$out" || fail "text: run record"
 grep -q "^Handoffs: 2 notes, 1 with a valid verdict" <<< "$out" || fail "text: handoffs"
 grep -Eq '^#3 +2026-12-15T00:00:00Z +u3 +no 0/1 +missing' <<< "$out" || fail "text: PR row"
 

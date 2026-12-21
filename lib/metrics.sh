@@ -156,21 +156,27 @@ if [[ -d $km ]]; then
   fi
 fi
 
+# A PR counts as an AME run when an App opened it and every commit has the trailers. A
+# person's PR can carry trailers too, so the share of any author is printed, but apart.
+# A "none (KM off)" line passes the lint, but it links no record, so it is counted apart.
 jq --arg repo "$repo" --arg from "$from" --arg to "$to" --arg since "$since" \
   --arg after "$after" --arg until "$until_" --argjson handoffs "$handoffs" \
-  '. as $prs
-   | ($prs | map(select(.trailers))) as $ame
+  'def share($n; $of): if $of == 0 then null else ($n * 1000 / $of | round / 1000) end;
+   . as $prs
+   | ($prs | map(select(.app and .trailers))) as $ame
+   | ($prs | map(select(.trailers))) as $any
    | {repo: $repo,
       window: {from: $from, to: $to, since: $since,
                after: (if $after == "" then null else $after end),
                until: (if $until == "" then null else $until end)},
       merged: ($prs | length),
       trailers: {prs: ($ame | length),
-                 share: (if ($prs | length) == 0 then null
-                         else (($ame | length) * 1000 / ($prs | length) | round / 1000) end)},
+                 share: share($ame | length; $prs | length),
+                 any_author: {prs: ($any | length), share: share($any | length; $prs | length)}},
       by_app: ($prs | map(select(.app)) | length),
       run_record: {prs: ($prs | map(select(.run_record)) | length),
-                   of_trailered: ($ame | map(select(.run_record)) | length)},
+                   of_trailered: ($ame | map(select(.run_record)) | length),
+                   km_off: ($prs | map(select(.lint.record == "off")) | length)},
       review_time: {comments: ([$prs[].review_minutes[]] | length),
                     prs: ($prs | map(select(.review_minutes != [])) | length),
                     minutes: ([$prs[].review_minutes[]] | add // 0)},
@@ -193,9 +199,10 @@ jq -r --argjson list "$list" '
     + (if .window.until then ", until \(.window.until)" else "" end) + ")",
   "",
   "Merged PRs: \(.merged)",
-  "  All commits pass the trailer lint: \(.trailers.prs) (\(.trailers.share | pct)). The gate is 10 or more, and 70%.",
   "  Opened by a GitHub App: \(.by_app)",
-  "  Body has a Run record line: \(.run_record.prs), \(.run_record.of_trailered) of them with trailers",
+  "  Opened by an App, with trailers on every commit: \(.trailers.prs) (\(.trailers.share | pct)). The gate is 10 or more, and 70%.",
+  "  Any author, with trailers on every commit: \(.trailers.any_author.prs) (\(.trailers.any_author.share | pct)). Not the gate.",
+  "  Body links a run record: \(.run_record.prs), \(.run_record.of_trailered) of them App PRs with trailers. \(.run_record.km_off) more say KM was off, which links nothing.",
   "Review time: \(.review_time.comments) /review-time comments on \(.review_time.prs) PRs, \(.review_time.minutes) minutes",
   (if .handoffs == null then "Handoffs: not counted, no KM repo"
    else "Handoffs: \(.handoffs.notes) notes, \(.handoffs.with_verdict) with a valid verdict, \(.handoffs.without_verdict) without, \(.handoffs.invalid) with only invalid ones. Verdict files: \(.handoffs.verdict_files). The gate is 20 with a verdict." end),

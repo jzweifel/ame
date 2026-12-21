@@ -16,7 +16,8 @@
 #
 # --summary prints one JSON line in place of the comment, so other tools count with these
 # rules, not a copy of them: {"commits": <checked>, "bad": <missing a trailer>,
-# "record": "ok" | "unnamed" | "missing"}.
+# "record": "ok" | "off" | "unnamed" | "missing"}. "off" is a line that says KM was off: it
+# passes, but it links no record.
 set -uo pipefail
 
 marker='<!-- ame-trailer-lint -->'
@@ -78,11 +79,14 @@ while IFS=$'\t' read -r sha parents; do
   rows+="| \`${sha:0:10}\` | $(mark $co) | $(mark $run) | $(mark $stack) |"$'\n'
 done < <(jq -r '.[] | [.sha, (.parents | length)] | @tsv' "$commits_file" 2> /dev/null)
 
-# The run record line: a run id, a link to runs/<id>.md, or "none (KM off)".
+# The run record line: a run id, a link to runs/<id>.md, or "none (KM off)". A box with no
+# KM has no record to link, so that line passes, but it is told apart from a real link.
 record=missing
 if line=$(grep -m 1 -E '^[[:space:]]*Run record:' "$body_file"); then
-  if grep -Eq "Run record:.*($uuid|none \\(KM off\\))" <<< "$line"; then
+  if grep -Eq "Run record:.*$uuid" <<< "$line"; then
     record=ok
+  elif grep -Eq 'Run record:.*none \(KM off\)' <<< "$line"; then
+    record=off
   else
     record=unnamed
   fi
@@ -114,6 +118,7 @@ fi
   echo
   case $record in
     ok) echo "✅ The PR body has a \`Run record:\` line." ;;
+    off) echo "✅ The PR body has a \`Run record:\` line. It says KM was off, so it links no record." ;;
     unnamed) echo "❌ The PR body's \`Run record:\` line names no run id. Write the run id, or \`Run record: none (KM off)\`." ;;
     missing) echo "❌ The PR body has no \`Run record:\` line. Add one with the run id, or \`Run record: none (KM off)\`." ;;
   esac
