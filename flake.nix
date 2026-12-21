@@ -51,11 +51,30 @@
         mkSmoke = import ./lib/smoke.nix;
       };
 
-      packages = nixpkgs.lib.genAttrs allSystems (system: {
-        ame-km = (kmFor system).ameKm;
-        km-init = (kmFor system).kmInit;
-        ame-metrics = metricsFor system;
-      });
+      packages = nixpkgs.lib.genAttrs allSystems (
+        system:
+        {
+          ame-km = (kmFor system).ameKm;
+          km-init = (kmFor system).kmInit;
+          ame-metrics = metricsFor system;
+        }
+        # Every check except the VM tests, which take 20 minutes or more and which CI runs on
+        # each pull request. Add a new VM test to this list and to the matrix in vm-tests.yml.
+        // nixpkgs.lib.optionalAttrs (self.checks ? ${system}) {
+          fast-checks = (pkgsFor system).linkFarm "ame-fast-checks" (
+            removeAttrs self.checks.${system} [
+              "box"
+              "deploy"
+            ]
+            // {
+              # Evaluates the example host, as `nix flake check` does, without building it.
+              example-host = (pkgsFor system).writeText "example-host-drv" (
+                builtins.unsafeDiscardStringContext self.nixosConfigurations.example-host.config.system.build.toplevel.drvPath
+              );
+            }
+          );
+        }
+      );
 
       nixosModules = {
         ame-host = ./modules/ame-host.nix;
