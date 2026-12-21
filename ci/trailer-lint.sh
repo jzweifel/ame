@@ -7,23 +7,28 @@
 # The comment shows only short SHAs and fixed text, never words from a commit message or
 # the PR body, so a PR can't put its own text into the comment.
 #
-# usage: trailer-lint.sh --repo <owner/name> --pr <number> [--post]
-#        trailer-lint.sh --commits <file> --body <file>
+# usage: trailer-lint.sh --repo <owner/name> --pr <number> [--post | --summary]
+#        trailer-lint.sh --commits <file> --body <file> [--summary]
 #
 # The first form reads the PR through `gh api`. Without --post it prints the comment.
-# The second form reads saved API output, for tests: the commits as the pulls/<n>/commits
-# endpoint returns them, and the body as plain text.
+# The second form reads saved API output, for tests and the metrics app: the commits as the
+# pulls/<n>/commits endpoint returns them, and the body as plain text.
+#
+# --summary prints one JSON line in place of the comment, so other tools count with these
+# rules, not a copy of them: {"commits": <checked>, "bad": <missing a trailer>,
+# "record": "ok" | "unnamed" | "missing"}.
 set -uo pipefail
 
 marker='<!-- ame-trailer-lint -->'
 uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
-repo="" pr="" post=false commits_file="" body_file=""
+repo="" pr="" post=false summary=false commits_file="" body_file=""
 while (($#)); do
   case $1 in
     --repo) repo=${2:-}; shift 2 ;;
     --pr) pr=${2:-}; shift 2 ;;
     --post) post=true; shift ;;
+    --summary) summary=true; shift ;;
     --commits) commits_file=${2:-}; shift 2 ;;
     --body) body_file=${2:-}; shift 2 ;;
     *) echo "trailer-lint: unknown option $1" >&2; exit 0 ;;
@@ -81,6 +86,12 @@ if line=$(grep -m 1 -E '^[[:space:]]*Run record:' "$body_file"); then
   else
     record=unnamed
   fi
+fi
+
+if $summary; then
+  jq -nc --argjson commits "$total" --argjson bad "$bad" --arg record "$record" \
+    '{commits: $commits, bad: $bad, record: $record}'
+  exit 0
 fi
 
 {

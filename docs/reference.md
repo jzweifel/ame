@@ -16,6 +16,8 @@ The flake outputs, the `lib.mkAme` and `lib.mkDeploy` interfaces, and what a box
 | `checks.<system>.trailer-lint` | Runs `ci/trailer-lint.sh` on saved pull request data, with a fake `gh`, and runs shellcheck on it |
 | `apps.<system>.deploy` | Deploys the fake identities in `examples/demo` to Rancher Desktop with the `demo` profile. See [Try AME on a laptop](guides/try-it-on-a-laptop.md) |
 | `apps.<system>.deploy-staging` | Deploys the fake identities in `examples/staging` to the staging host, `ame-stg`, with the `staging` profile. It runs in a box that holds the staging credentials |
+| `apps.<system>.metrics` | Prints the exit measurement for merged PRs and KM handoffs over one window. See [Measure the loop](#measure-the-loop) |
+| `checks.<system>.metrics` | Runs `ame-metrics` with a fake `gh` and a scratch KM repo |
 | `skills/ame-dev` | The skill that box agents follow to change AME: build on the builder, deploy to `ame-stg`, open a draft PR |
 
 The checks exist only for `x86_64-linux` and `aarch64-linux`, because the box image is Linux only. On a Mac, run them through a Linux remote builder.
@@ -184,3 +186,34 @@ The `Trailer lint` workflow comments on each pull request. It says whether each 
 ```bash
 bash ci/trailer-lint.sh --repo <owner>/<repo> --pr <number>
 ```
+
+Add `--summary` to get one JSON line in place of the comment: `{"commits": 3, "bad": 0, "record": "ok"}`.
+
+## Measure the loop
+
+`metrics` counts what the milestone exit gates measure, over one window of merged PRs:
+
+```bash
+nix run path:.#metrics -- --since 14d
+nix run path:.#metrics -- --since 14d --after 2026-12-21T00:59Z --prs
+nix run path:.#metrics -- --since 30d --until 398c0f4 --json
+```
+
+| Flag | Meaning |
+|---|---|
+| `--since <dur>` | The window ends now and is this long: `90m`, `36h`, `14d` or `2w`. The default is `14d` |
+| `--after <time\|rev>` | Counts only what came later: an ISO time, or a commit SHA, which stands for its commit time. It only narrows the window |
+| `--until <time\|rev>` | Counts only what came earlier, to repeat an old measurement |
+| `--repo <owner/name>` | The repo. The default is this folder's GitHub remote |
+| `--prs` | Lists each merged PR in the text output |
+| `--json` | Prints one JSON object, with each PR under `prs` |
+
+It prints:
+
+- **Merged PRs**, and how many pass the trailer lint on every commit, with their share. It runs `ci/trailer-lint.sh --summary` on each PR, so it counts by the lint's rules.
+- **PRs opened by a GitHub App**, such as the AME App.
+- **PRs whose body has a `Run record:` line** that the lint accepts. `Run record: none (KM off)` counts, as it does in the lint.
+- **`/review-time <minutes>` comments** on those PRs, from people only. A bot's comment doesn't count.
+- **Handoffs** from `ame-handoff log`: notes made in the window, how many have a valid verdict, and the verdict files on them. A verdict counts with its note, so a note made before `--after` doesn't count, even if its verdict came later.
+
+It reads GitHub with the `gh` on `PATH` and KM from `AME_KM_DIR`, or `~/km`. It makes two API calls per merged PR, so a long window takes a minute. Exit 2 means a bad argument and 4 means GitHub failed.

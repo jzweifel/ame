@@ -20,6 +20,18 @@
           pkgs = pkgsFor system;
           rev = self.shortRev or self.dirtyShortRev or null;
         };
+      handoffFor =
+        system:
+        import ./lib/handoff.nix {
+          pkgs = pkgsFor system;
+          inherit (kmFor system) ameKm;
+        };
+      metricsFor =
+        system:
+        import ./lib/metrics.nix {
+          pkgs = pkgsFor system;
+          handoff = handoffFor system;
+        };
       allSystems = [
         "aarch64-darwin"
         "x86_64-darwin"
@@ -42,6 +54,7 @@
       packages = nixpkgs.lib.genAttrs allSystems (system: {
         ame-km = (kmFor system).ameKm;
         km-init = (kmFor system).kmInit;
+        ame-metrics = metricsFor system;
       });
 
       nixosModules = {
@@ -128,6 +141,11 @@
             program = nixpkgs.lib.getExe (kmFor system).kmInit;
             meta.description = "Seed a new KM repo from the template: km-init <dir> [--remote <url>]";
           };
+          metrics = {
+            type = "app";
+            program = nixpkgs.lib.getExe (metricsFor system);
+            meta.description = "Print the exit measurement for merged PRs and handoffs: metrics --since 14d [--after <time|rev>]";
+          };
         }
       );
 
@@ -163,10 +181,11 @@
           handoff = import ./tests/handoff.nix {
             inherit pkgs;
             km = kmFor system;
-            handoff = import ./lib/handoff.nix {
-              inherit pkgs;
-              inherit (kmFor system) ameKm;
-            };
+            handoff = handoffFor system;
+          };
+          metrics = import ./tests/metrics.nix {
+            inherit pkgs;
+            metrics = metricsFor system;
           };
           friction = import ./tests/friction.nix {
             inherit pkgs;
