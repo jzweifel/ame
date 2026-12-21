@@ -70,6 +70,12 @@ grep -qx "Every commit carries the AME trailers (1 checked)." <<< "$(bash "$lint
 echo '[]' > none.json
 grep -qx "No commits to check." <<< "$(bash "$lint" --commits none.json --body body.txt)" || fail "no commits"
 
+echo "== --summary prints the counts as one JSON line"
+body "Run record: $run"
+[[ $(bash "$lint" --commits commits.json --body body.txt --summary) == '{"commits":6,"bad":4,"record":"ok"}' ]] || fail "summary"
+body "No record here"
+[[ $(bash "$lint" --commits one.json --body body.txt --summary) == '{"commits":1,"bad":0,"record":"missing"}' ]] || fail "summary, one"
+
 echo "== --post makes one comment, then updates it, and leaves others' comments alone"
 mkdir bin
 # The sandbox has no /usr/bin/env, so the fake names bash by its path.
