@@ -107,8 +107,14 @@ gh api --paginate "repos/$repo/pulls?state=closed&per_page=100" > "$work/pages" 
 }
 jq -s --arg from "$from" --arg to "$to" \
   '[add // [] | .[] | select(.merged_at != null and .merged_at > $from and .merged_at <= $to)
-    | {number, merged_at, author: .user.login, app: (.user.type == "Bot"), body: (.body // "")}]
+    | {number, created_at, merged_at, author: .user.login, app: (.user.type == "Bot"), body: (.body // "")}]
    | sort_by(.number)' "$work/pages" > "$work/prs.json"
+
+# The lint asks for a model's name only on PRs opened after that rule merged, so a repeat of
+# an older measurement gives the same numbers.
+rule_pr=$(bash "$lint" --model-rule-pr)
+rule_from=$(jq -rs --argjson n "$rule_pr" \
+  'add // [] | map(select(.number == $n)) | first | .merged_at // empty' "$work/pages")
 
 # One line per PR: what the trailer lint says, and the /review-time comments. Only people
 # record review time, so a comment from a bot doesn't count.
@@ -120,7 +126,12 @@ while read -r n; do
     cat "$work/err" >&2
     die "could not read PR $n" 4
   fi
-  lint_out=$(bash "$lint" --commits "$work/commits" --body "$work/body" --summary)
+  lint_args=(--commits "$work/commits" --body "$work/body" --summary)
+  opened=$(jq -r --argjson n "$n" '.[] | select(.number == $n) | .created_at // empty' "$work/prs.json")
+  if [[ -n $rule_from && $opened > $rule_from ]]; then
+    lint_args+=(--require-model)
+  fi
+  lint_out=$(bash "$lint" "${lint_args[@]}")
   jq -c --argjson n "$n" --argjson lint "$lint_out" \
     '{number: $n, lint: $lint,
       review_minutes: [.[] | select(.user.type != "Bot")

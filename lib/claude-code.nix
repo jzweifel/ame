@@ -53,7 +53,7 @@ in
 {
   upper,
   personal,
-  # Command that exports the session id and model for the run trailers.
+  # Command that exports the session id for the run trailers.
   sessionStartHook,
   # Command that syncs ~/km in the background and reports KM problems to the session.
   kmSessionStartHook,

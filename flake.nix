@@ -165,6 +165,10 @@
           deploy = import ./tests/deploy.nix (args // { inherit (self.lib) mkDeploy; });
           smoke = import ./tests/smoke.nix (args // { inherit (self.lib) mkDeploy mkSmoke; });
           trailer-lint = import ./tests/trailer-lint.nix { inherit pkgs; };
+          run-trailers = import ./tests/run-trailers.nix {
+            inherit pkgs;
+            runTrailers = import ./lib/run-trailers.nix { inherit pkgs; };
+          };
           add-guard = import ./tests/add-guard.nix {
             inherit pkgs;
             addGuard = import ./lib/add-guard.nix { inherit pkgs; };

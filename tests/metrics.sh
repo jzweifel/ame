@@ -107,6 +107,23 @@ out=$(m --until 2026-12-16T00:00Z)
 is "$out" '[.prs[].number]' '[2,3]' "until"
 is "$out" .handoffs '{"notes":1,"with_verdict":1,"without_verdict":0,"invalid":0,"verdict_files":1}' "handoffs until"
 
+echo "== a generic co-author line fails only a PR opened after the model rule merged"
+cp fake/pulls.json fake/pulls.old
+cp fake/commits-2.json fake/commits-2.old
+commits "${good/Claude Opus 5.5/Claude Code}" > fake/commits-2.json
+with_rule() {
+  jq --argjson n "$(bash "$TRAILER_LINT" --model-rule-pr)" --arg rule "$1" --arg opened "$2" \
+    'map(if .number == 2 then .created_at = $opened else . end)
+     + [{number: $n, created_at: "2026-11-01T00:00:00Z", merged_at: $rule, user: {login: "r", type: "User"}, body: ""}]' \
+    fake/pulls.old > fake/pulls.json
+}
+with_rule 2026-12-05T00:00:00Z 2026-12-04T00:00:00Z
+is "$(m)" '.prs[0] | [.number, .trailers]' '[2,true]' "opened before the rule"
+with_rule 2026-12-05T00:00:00Z 2026-12-06T00:00:00Z
+is "$(m)" '.prs[0] | [.number, .trailers]' '[2,false]' "opened after the rule"
+mv fake/pulls.old fake/pulls.json
+mv fake/commits-2.old fake/commits-2.json
+
 echo "== no KM repo"
 is "$(AME_KM_DIR=$root/none m)" .handoffs null "no KM"
 
