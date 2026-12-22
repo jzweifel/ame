@@ -54,10 +54,16 @@ if has "$generic"; then
   else
     rewrite=false
   fi
-  # The first generic line becomes $line, and any others go.
+  # The last generic line becomes $line, and any others go. A squash joins whole messages, so
+  # earlier ones can sit in the middle, where git doesn't read them as trailers. awk reads the
+  # message twice: once to find the last one, once to print.
   if $rewrite && new=$(awk -v generic="$generic" -v line="$line" '
-    tolower($0) ~ generic { if (line != "") print line; line = ""; next }
-    { print }' "$msg"); then
+    tolower($0) ~ generic {
+      if (NR == FNR) last = FNR
+      else if (FNR == last && line != "") print line
+      next
+    }
+    NR > FNR' "$msg" "$msg"); then
     printf '%s\n' "$new" > "$msg"
   fi
 fi

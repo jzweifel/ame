@@ -78,6 +78,24 @@ commit --amend --no-edit
 is "$opus" "amend"
 [[ $(git -C repo log -1 --format=%B | grep -c '^AME-Run:') == 1 ]] || fail "amend: a second run"
 
+echo "== a squash of generic commits names the model in the trailer, not in the middle"
+squash() {
+  local n
+  for n in first second; do
+    echo "$1" > "repo/$n"
+    git -C repo add "$n"
+    "${@:2}" git -C repo commit -q -m "$n" -m "$(by "Claude Code")"
+  done
+  GIT_SEQUENCE_EDITOR="sed -i '2s/pick/squash/'" GIT_EDITOR=true git -C repo rebase -q -i HEAD~2 > rebase.log 2>&1 ||
+    fail "$1: the rebase failed: $(cat rebase.log)"
+  is "$opus" "$1"
+  [[ $(git -C repo log -1 --format=%B | grep -ci '^co-authored-by:') == 1 ]] ||
+    fail "$1: a second co-author line: $(git -C repo log -1 --format=%B)"
+}
+transcript claude-opus-5-5
+squash "commits made outside a run" env -u AME_RUN
+squash "commits made with no model found" env AME_RUN=run-0
+
 echo "== the last main-session message counts, past noise and a half-written line"
 {
   said claude-opus-5-5
