@@ -34,7 +34,7 @@ review() { jq -nc --arg body "$1" --arg type "$2" --arg at "$3" \
   '{body: $body, user: {type: $type}, state: "APPROVED", submitted_at: $at}'; }
 echo '[]' > fake/comments-1.json
 echo '[]' > fake/reviews-1.json
-# #2: the review is later than the comment, so it wins. The bots' and the quote don't count.
+# #2: the comment and the review add up. The bots' and the quote don't count.
 {
   comment "/review-time 12" User 2026-12-09T01:00:00Z
   comment "/review-time 99" Bot 2026-12-09T03:00:00Z
@@ -44,13 +44,14 @@ echo '[]' > fake/reviews-1.json
   review $'LGTM\n\n/review-time 8' User 2026-12-09T02:00:00Z
   review "/review-time 98" Bot 2026-12-09T05:00:00Z
 } | jq -s . > fake/reviews-2.json
-# #3: only the approval has a review time.
+# #3: two approvals with a review time, 2 and then 1 minutes, add up to 3.
 echo '[]' > fake/comments-3.json
 {
   review "" User 2026-12-14T00:00:00Z
-  review "/review-time 3" User 2026-12-14T01:00:00Z
+  review "/review-time 2" User 2026-12-14T01:00:00Z
+  review "/review-time 1" User 2026-12-14T02:00:00Z
 } | jq -s . > fake/reviews-3.json
-# #4: the comment is later than the review, so it wins.
+# #4: a comment later than the review adds up too.
 comment $'/review-time 5\nquick one' User 2026-12-20T11:00:00Z | jq -s . > fake/comments-4.json
 review "/review-time 7" User 2026-12-20T10:00:00Z | jq -s . > fake/reviews-4.json
 
@@ -104,9 +105,9 @@ is "$out" .by_app 2 "by the App"
 # #4 says "none (KM off)": the lint passes it, but it links no record.
 is "$out" .run_record '{"prs":1,"of_trailered":1,"km_off":1}' "run record"
 is "$out" '.prs[2].run_record' '"off"' "a KM off PR"
-# Five by people, in comments and reviews, and the latest on each PR: 8, 3 and 5 minutes.
-is "$out" .review_time '{"comments":5,"prs":3,"minutes":16}' "review time, bots don't count"
-is "$out" '[.prs[].review_minutes]' '[8,3,5]' "the latest review time on each PR"
+# Six by people, in comments and reviews: 12 + 8, 2 + 1 and 5 + 7 minutes.
+is "$out" .review_time '{"comments":6,"prs":3,"minutes":35}' "review time, bots don't count"
+is "$out" '[.prs[].review_minutes]' '[20,3,12]' "the review times on each PR add up"
 is "$(m --since 30d)" '.prs[0].review_minutes' null "a PR with no review time"
 is "$out" .handoffs '{"notes":2,"with_verdict":1,"without_verdict":1,"invalid":0,"verdict_files":1}' handoffs
 is "$out" '.prs[1]' '{"number":3,"merged_at":"2026-12-15T00:00:00Z","author":"u3","app":true,"commits":1,"bad_commits":1,"trailers":false,"run_record":"missing","review_minutes":3}' "one PR"
@@ -119,7 +120,7 @@ is "$(m --since 2h)" '.trailers.share' null "no merges, no share"
 echo "== --after a time or a commit"
 out=$(m --after 2026-12-12T00:00Z)
 is "$out" '[.prs[].number]' '[3,4]' "after a time"
-is "$out" .review_time '{"comments":3,"prs":2,"minutes":8}' "review time after"
+is "$out" .review_time '{"comments":4,"prs":2,"minutes":15}' "review time after"
 is "$out" .handoffs.notes 1 "handoffs after"
 is "$out" .handoffs.with_verdict 0 "verdicts after"
 is "$(m --after abc1234)" '[.prs[].number]' '[4]' "after a commit"
@@ -157,7 +158,7 @@ grep -qx "Merged PRs: 3" <<< "$out" || fail "text: merged"
 grep -q "Opened by an App, with trailers on every commit: 1 (33%). The gate" <<< "$out" || fail "text: trailers"
 grep -q "Any author, with trailers on every commit: 2 (67%). Not the gate." <<< "$out" || fail "text: any author"
 grep -q "Body links a run record: 1, 1 of them App PRs with trailers. 1 more say KM was off" <<< "$out" || fail "text: run record"
-grep -qx "Review time: 5 /review-time comments on 3 PRs, 16 minutes, by the latest on each PR" <<< "$out" || fail "text: review time"
+grep -qx "Review time: 6 /review-time comments on 3 PRs, 35 minutes in all" <<< "$out" || fail "text: review time"
 grep -q "^Handoffs: 2 notes, 1 with a valid verdict" <<< "$out" || fail "text: handoffs"
 grep -Eq '^#3 +2026-12-15T00:00:00Z +u3 +no 0/1 +missing +3$' <<< "$out" || fail "text: PR row"
 

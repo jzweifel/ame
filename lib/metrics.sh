@@ -118,8 +118,8 @@ rule_from=$(jq -rs --argjson n "$rule_pr" \
 
 # One line per PR: what the trailer lint says, and the review time. A person writes
 # /review-time at the start of a line, in a PR comment or in the body of a review, such as
-# the approval. A bot's doesn't count. The latest one is the PR's review time, so a person
-# can correct a value and nothing counts twice.
+# the approval. A bot's doesn't count. Several on one PR add up, because each records a review
+# that took its own time. To correct one, a person edits the text that holds it.
 : > "$work/rows"
 while read -r n; do
   jq -r --argjson n "$n" '.[] | select(.number == $n) | .body' "$work/prs.json" > "$work/body"
@@ -137,10 +137,8 @@ while read -r n; do
   lint_out=$(bash "$lint" "${lint_args[@]}")
   jq -sc --argjson n "$n" --argjson lint "$lint_out" \
     '[add[] | select(.user.type != "Bot")
-      | {at: (.submitted_at // .created_at // ""),
-         m: ((.body // "") | capture("(^|\\n)\\s*/review-time\\s+(?<m>[0-9]+)\\b") | .m | tonumber)}]
-     | sort_by(.at)
-     | {number: $n, lint: $lint, review_comments: length, review_minutes: (last | .m)}' \
+      | (.body // "") | capture("(^|\\n)\\s*/review-time\\s+(?<m>[0-9]+)\\b") | .m | tonumber]
+     | {number: $n, lint: $lint, review_comments: length, review_minutes: add}' \
     "$work/comments" "$work/reviews" >> "$work/rows"
 done < <(jq -r '.[].number' "$work/prs.json")
 
@@ -219,7 +217,7 @@ jq -r --argjson list "$list" '
   "  Opened by an App, with trailers on every commit: \(.trailers.prs) (\(.trailers.share | pct)). The gate is 10 or more, and 70%.",
   "  Any author, with trailers on every commit: \(.trailers.any_author.prs) (\(.trailers.any_author.share | pct)). Not the gate.",
   "  Body links a run record: \(.run_record.prs), \(.run_record.of_trailered) of them App PRs with trailers. \(.run_record.km_off) more say KM was off, which links nothing.",
-  "Review time: \(.review_time.comments) /review-time comments on \(.review_time.prs) PRs, \(.review_time.minutes) minutes, by the latest on each PR",
+  "Review time: \(.review_time.comments) /review-time comments on \(.review_time.prs) PRs, \(.review_time.minutes) minutes in all",
   (if .handoffs == null then "Handoffs: not counted, no KM repo"
    else "Handoffs: \(.handoffs.notes) notes, \(.handoffs.with_verdict) with a valid verdict, \(.handoffs.without_verdict) without, \(.handoffs.invalid) with only invalid ones. Verdict files: \(.handoffs.verdict_files). The gate is 20 with a verdict." end),
   (if $list and (.prs | length) > 0 then
