@@ -52,6 +52,28 @@ You work in an AME box. The box can build on the boxes' builder and deploy to th
    It files each item as a GitHub issue with the label `friction` on this repo, or comments on the open issue with the same title. Exit 3 means an item holds a secret, or there are more than ten. Exit 4 means GitHub refused: list the items in your message instead. If you hand off with `/handoff`, it files the friction, so skip this step.
 9. Tell the person the PR link and the friction issues, and stop. Don't merge, approve or mark the PR ready. If the thread has another PR to make, run `/handoff` first, so each PR gets its own run and verdict.
 
+## Reach a staging box
+
+Box `<identity>` is the pod `box-<identity>-0` in the namespace `u-<identity>`. The staging identities are `stg-a` and `stg-b`. List the pods to check their names:
+
+```bash
+nix shell nixpkgs#kubectl -c kubectl --context ame-stg get pods -A -l app.kubernetes.io/name=ame-box
+```
+
+Run a command in the box. Replace the text after `bash -c`, and for the other box replace both `stg-a`:
+
+```bash
+nix shell nixpkgs#kubectl -c kubectl --context ame-stg -n u-stg-a exec box-stg-a-0 -c box -- bash -c 'id; claude --version'
+```
+
+A person at a terminal can open a shell. An agent has no terminal, so it uses the command above:
+
+```bash
+nix shell nixpkgs#kubectl -c kubectl --context ame-stg -n u-stg-a exec -it box-stg-a-0 -c box -- bash
+```
+
+`kubectl` comes from `nix shell`, because it may not be on the box's `PATH`. `exec` lands as root, not as the box user, and without the environment of a Claude Code session.
+
 ## Rules
 
 - Commits carry the `AME-Run`, `AME-Stack` and model co-author trailers. The box adds them, so don't remove them.
