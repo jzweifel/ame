@@ -144,7 +144,7 @@ sequenceDiagram
   participant Prod as AME host
 
   Owner->>Agent: task, from a thread or an issue
-  Agent->>B: nix flake check (remote build)
+  Agent->>B: nix build fast-checks (remote build)
   Agent->>Stg: deploy fake boxes, smoke test
   Agent->>GH: push branch, open draft PR
   GH-->>Owner: review request (code owners)
