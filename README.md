@@ -94,5 +94,6 @@ Known limits today:
 This repo uses SHA-256 git objects, which the Nix git fetcher can't open yet. Use a `path:` flake reference for local commands:
 
 ```bash
-nix flake check path:.
+nix build -L --no-link path:.#fast-checks  # lint, unit and eval checks
+nix flake check path:.                     # every check, VM tests included
 ```

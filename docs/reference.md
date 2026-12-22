@@ -13,6 +13,7 @@ The flake outputs, the `lib.mkAme` and `lib.mkDeploy` interfaces, and what a box
 | `lib.mkDeploy` | The deploy command for a `lib.mkAme` result: loads the box image, applies Secrets from sops files and the bundle, and waits for the boxes |
 | `checks.<system>.box` | A NixOS VM test that runs a box from the fake stack in Docker and checks it over SSH |
 | `checks.<system>.deploy` | A NixOS VM test that deploys the fake stack to a single-node k3s and checks that both boxes come up |
+| `packages.<system>.fast-checks` | Builds every check except the VM tests, `box` and `deploy`, and evaluates `example-host`. Linux only, like the checks |
 | `checks.<system>.trailer-lint` | Runs `ci/trailer-lint.sh` on saved pull request data, with a fake `gh`, and runs shellcheck on it |
 | `checks.<system>.run-trailers` | Runs the commit hook on scratch commits and transcripts: the run, stack and model trailers |
 | `apps.<system>.deploy` | Deploys the fake identities in `examples/demo` to Rancher Desktop with the `demo` profile. See [Try AME on a laptop](guides/try-it-on-a-laptop.md) |
@@ -179,8 +180,11 @@ With `tailscaleAuthKeyCommand` set, a new box needs one entry in `identities` an
 This repo uses SHA-256 git objects, which the Nix git fetcher can't open yet. Use a `path:` flake reference for local commands:
 
 ```bash
-nix flake check path:.
+nix build -L --no-link path:.#fast-checks  # lint, unit and eval checks, in a few minutes
+nix flake check path:.                     # every check, VM tests included
 ```
+
+The VM tests, `box` and `deploy`, need a builder with KVM and take 20 minutes or more. The `VM tests` workflow runs them on each pull request.
 
 The `Trailer lint` workflow comments on each pull request. It says whether each commit carries a `Co-Authored-By` that names a model, `AME-Run: <uuid>` and `AME-Stack: <hash>`, and whether the body has a `Run record:` line with a run id, or `Run record: none (KM off)`. Other trailers in the same block, such as Entire's `Entire-Checkpoint`, do not change the result, but the trailers must sit in the last paragraph of the message. The co-author line must name the model and its version, such as `Claude Opus 5.5`, but only on pull requests opened after [#81](https://github.com/jzweifel/ame/pull/81) merged. On older ones, any co-author line with Anthropic's address passes. The script holds that number as `model_rule_pr`, so a fork that wants the rule sets its own. It updates its one comment on each push or edit, and never fails, so it never blocks a merge. It runs on `pull_request`. On a pull request from a fork, the token can't comment, so the lint writes its result to the run's summary instead. It fetches `ci/trailer-lint.sh` from the base commit and reads the commits and the body through the API. Run the same check by hand, without posting:
 
