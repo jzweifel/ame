@@ -116,13 +116,16 @@ rule_pr=$(bash "$lint" --model-rule-pr)
 rule_from=$(jq -rs --argjson n "$rule_pr" \
   'add // [] | map(select(.number == $n)) | first | .merged_at // empty' "$work/pages")
 
-# One line per PR: what the trailer lint says, and the /review-time comments. Only people
-# record review time, so a comment from a bot doesn't count.
+# One line per PR: what the trailer lint says, and the review time. A person writes
+# /review-time at the start of a line, in a PR comment or in the body of a review, such as
+# the approval. A bot's doesn't count. The latest one is the PR's review time, so a person
+# can correct a value and nothing counts twice.
 : > "$work/rows"
 while read -r n; do
   jq -r --argjson n "$n" '.[] | select(.number == $n) | .body' "$work/prs.json" > "$work/body"
   if ! gh api --paginate "repos/$repo/pulls/$n/commits" 2> "$work/err" | jq -s 'add // []' > "$work/commits" ||
-    ! gh api --paginate "repos/$repo/issues/$n/comments" 2> "$work/err" | jq -s 'add // []' > "$work/comments"; then
+    ! gh api --paginate "repos/$repo/issues/$n/comments" 2> "$work/err" | jq -s 'add // []' > "$work/comments" ||
+    ! gh api --paginate "repos/$repo/pulls/$n/reviews" 2> "$work/err" | jq -s 'add // []' > "$work/reviews"; then
     cat "$work/err" >&2
     die "could not read PR $n" 4
   fi
@@ -132,16 +135,18 @@ while read -r n; do
     lint_args+=(--require-model)
   fi
   lint_out=$(bash "$lint" "${lint_args[@]}")
-  jq -c --argjson n "$n" --argjson lint "$lint_out" \
-    '{number: $n, lint: $lint,
-      review_minutes: [.[] | select(.user.type != "Bot")
-        | (.body // "") | capture("^\\s*/review-time\\s+(?<m>[0-9]+)\\b") | .m | tonumber]}' \
-    "$work/comments" >> "$work/rows"
+  jq -sc --argjson n "$n" --argjson lint "$lint_out" \
+    '[add[] | select(.user.type != "Bot")
+      | {at: (.submitted_at // .created_at // ""),
+         m: ((.body // "") | capture("(^|\\n)\\s*/review-time\\s+(?<m>[0-9]+)\\b") | .m | tonumber)}]
+     | sort_by(.at)
+     | {number: $n, lint: $lint, review_comments: length, review_minutes: (last | .m)}' \
+    "$work/comments" "$work/reviews" >> "$work/rows"
 done < <(jq -r '.[].number' "$work/prs.json")
 
 jq -s --slurpfile prs "$work/prs.json" \
   '(map({key: (.number | tostring), value: .}) | from_entries) as $rows
-   | [$prs[0][] | del(.body) | . + ($rows[.number | tostring] | {lint, review_minutes})
+   | [$prs[0][] | del(.body) | . + ($rows[.number | tostring] | {lint, review_comments, review_minutes})
       | .trailers = (.lint.commits > 0 and .lint.bad == 0)
       | .run_record = (.lint.record == "ok")]' "$work/rows" > "$work/merged.json"
 
@@ -188,9 +193,9 @@ jq --arg repo "$repo" --arg from "$from" --arg to "$to" --arg since "$since" \
       run_record: {prs: ($prs | map(select(.run_record)) | length),
                    of_trailered: ($ame | map(select(.run_record)) | length),
                    km_off: ($prs | map(select(.lint.record == "off")) | length)},
-      review_time: {comments: ([$prs[].review_minutes[]] | length),
-                    prs: ($prs | map(select(.review_minutes != [])) | length),
-                    minutes: ([$prs[].review_minutes[]] | add // 0)},
+      review_time: {comments: ($prs | map(.review_comments) | add // 0),
+                    prs: ($prs | map(select(.review_minutes != null)) | length),
+                    minutes: ($prs | map(.review_minutes) | add // 0)},
       handoffs: $handoffs,
       prs: [$prs[] | {number, merged_at, author, app, commits: .lint.commits, bad_commits: .lint.bad,
                       trailers, run_record: .lint.record, review_minutes}]}' \
@@ -214,12 +219,12 @@ jq -r --argjson list "$list" '
   "  Opened by an App, with trailers on every commit: \(.trailers.prs) (\(.trailers.share | pct)). The gate is 10 or more, and 70%.",
   "  Any author, with trailers on every commit: \(.trailers.any_author.prs) (\(.trailers.any_author.share | pct)). Not the gate.",
   "  Body links a run record: \(.run_record.prs), \(.run_record.of_trailered) of them App PRs with trailers. \(.run_record.km_off) more say KM was off, which links nothing.",
-  "Review time: \(.review_time.comments) /review-time comments on \(.review_time.prs) PRs, \(.review_time.minutes) minutes",
+  "Review time: \(.review_time.comments) /review-time comments on \(.review_time.prs) PRs, \(.review_time.minutes) minutes, by the latest on each PR",
   (if .handoffs == null then "Handoffs: not counted, no KM repo"
    else "Handoffs: \(.handoffs.notes) notes, \(.handoffs.with_verdict) with a valid verdict, \(.handoffs.without_verdict) without, \(.handoffs.invalid) with only invalid ones. Verdict files: \(.handoffs.verdict_files). The gate is 20 with a verdict." end),
   (if $list and (.prs | length) > 0 then
      "",
      "PR    merged                author                          trailers  run record  review",
-     (.prs[] | "\("#\(.number)" | pad(5)) \(.merged_at)  \(.author | pad(30))  \((if .trailers then "yes" else "no" end) + " \(.commits - .bad_commits)/\(.commits)" | pad(8))  \(.run_record | pad(10))  \(.review_minutes | map(tostring) | join(","))")
+     (.prs[] | "\("#\(.number)" | pad(5)) \(.merged_at)  \(.author | pad(30))  \((if .trailers then "yes" else "no" end) + " \(.commits - .bad_commits)/\(.commits)" | pad(8))  \(.run_record | pad(10))  \(.review_minutes // "")")
    else empty end)
 ' "$work/out.json"

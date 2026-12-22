@@ -42,7 +42,7 @@ This document describes how the owner and Claude build AME today. It is a descri
 5. A box session runs `/handoff` when its PR is open and before it starts the next PR, so each PR has its own run and the owner logs a verdict. (New after M1.)
 6. The thread replies to the owner with the PR link.
 7. The owner reviews. If there are comments, the thread fixes them in the same PR.
-8. The owner marks the PR ready if needed, adds a `/review-time <minutes>` comment, and merges it. (Review time is new after M1.)
+8. The owner marks the PR ready if needed, adds `/review-time <minutes>` in a comment or in the approval, and merges it. (Review time is new after M1.)
 9. The thread ticks the matching item in the milestone's definition of done, in the same PR or the next one. (New after M1.)
 10. The coordinator records lasting facts in project memory and proposes the next step.
 

@@ -28,11 +28,31 @@ commits "$good" > fake/commits-1.json
 commits "$good" > fake/commits-2.json
 commits $'No trailers' > fake/commits-3.json
 commits "$good" > fake/commits-4.json
-comment() { jq -nc --arg body "$1" --arg type "$2" '{body: $body, user: {type: $type}}'; }
+comment() { jq -nc --arg body "$1" --arg type "$2" --arg at "$3" \
+  '{body: $body, user: {type: $type}, created_at: $at}'; }
+review() { jq -nc --arg body "$1" --arg type "$2" --arg at "$3" \
+  '{body: $body, user: {type: $type}, state: "APPROVED", submitted_at: $at}'; }
 echo '[]' > fake/comments-1.json
-{ comment "/review-time 12" User; comment "/review-time 99" Bot; comment "Looks good" User; } | jq -s . > fake/comments-2.json
+echo '[]' > fake/reviews-1.json
+# #2: the review is later than the comment, so it wins. The bots' and the quote don't count.
+{
+  comment "/review-time 12" User 2026-12-09T01:00:00Z
+  comment "/review-time 99" Bot 2026-12-09T03:00:00Z
+  comment $'> /review-time 50\nLooks good' User 2026-12-09T04:00:00Z
+} | jq -s . > fake/comments-2.json
+{
+  review $'LGTM\n\n/review-time 8' User 2026-12-09T02:00:00Z
+  review "/review-time 98" Bot 2026-12-09T05:00:00Z
+} | jq -s . > fake/reviews-2.json
+# #3: only the approval has a review time.
 echo '[]' > fake/comments-3.json
-{ comment $'/review-time 5\nquick one' User; } | jq -s . > fake/comments-4.json
+{
+  review "" User 2026-12-14T00:00:00Z
+  review "/review-time 3" User 2026-12-14T01:00:00Z
+} | jq -s . > fake/reviews-3.json
+# #4: the comment is later than the review, so it wins.
+comment $'/review-time 5\nquick one' User 2026-12-20T11:00:00Z | jq -s . > fake/comments-4.json
+review "/review-time 7" User 2026-12-20T10:00:00Z | jq -s . > fake/reviews-4.json
 
 mkdir bin
 # The sandbox has no /usr/bin/env, so the fake names bash by its path.
@@ -46,6 +66,7 @@ case $1 in
   "repos/o/r/pulls?state=closed&per_page=100") cat "$FAKE/pulls.json" ;;
   repos/o/r/pulls/*/commits) n=${1#repos/o/r/pulls/}; cat "$FAKE/commits-${n%/commits}.json" ;;
   repos/o/r/issues/*/comments) n=${1#repos/o/r/issues/}; cat "$FAKE/comments-${n%/comments}.json" ;;
+  repos/o/r/pulls/*/reviews) n=${1#repos/o/r/pulls/}; cat "$FAKE/reviews-${n%/reviews}.json" ;;
   repos/o/r/commits/abc1234) echo 2026-12-16T00:00:00Z ;;
   *) echo "fake gh: no answer for $1" >&2; exit 1 ;;
 esac
@@ -83,9 +104,12 @@ is "$out" .by_app 2 "by the App"
 # #4 says "none (KM off)": the lint passes it, but it links no record.
 is "$out" .run_record '{"prs":1,"of_trailered":1,"km_off":1}' "run record"
 is "$out" '.prs[2].run_record' '"off"' "a KM off PR"
-is "$out" .review_time '{"comments":2,"prs":2,"minutes":17}' "review time, bots don't count"
+# Five by people, in comments and reviews, and the latest on each PR: 8, 3 and 5 minutes.
+is "$out" .review_time '{"comments":5,"prs":3,"minutes":16}' "review time, bots don't count"
+is "$out" '[.prs[].review_minutes]' '[8,3,5]' "the latest review time on each PR"
+is "$(m --since 30d)" '.prs[0].review_minutes' null "a PR with no review time"
 is "$out" .handoffs '{"notes":2,"with_verdict":1,"without_verdict":1,"invalid":0,"verdict_files":1}' handoffs
-is "$out" '.prs[1]' '{"number":3,"merged_at":"2026-12-15T00:00:00Z","author":"u3","app":true,"commits":1,"bad_commits":1,"trailers":false,"run_record":"missing","review_minutes":[]}' "one PR"
+is "$out" '.prs[1]' '{"number":3,"merged_at":"2026-12-15T00:00:00Z","author":"u3","app":true,"commits":1,"bad_commits":1,"trailers":false,"run_record":"missing","review_minutes":3}' "one PR"
 
 echo "== --since"
 is "$(m --since 30d)" '[.prs[].number]' '[1,2,3,4]' "30d"
@@ -95,7 +119,7 @@ is "$(m --since 2h)" '.trailers.share' null "no merges, no share"
 echo "== --after a time or a commit"
 out=$(m --after 2026-12-12T00:00Z)
 is "$out" '[.prs[].number]' '[3,4]' "after a time"
-is "$out" .review_time '{"comments":1,"prs":1,"minutes":5}' "review time after"
+is "$out" .review_time '{"comments":3,"prs":2,"minutes":8}' "review time after"
 is "$out" .handoffs.notes 1 "handoffs after"
 is "$out" .handoffs.with_verdict 0 "verdicts after"
 is "$(m --after abc1234)" '[.prs[].number]' '[4]' "after a commit"
@@ -133,8 +157,9 @@ grep -qx "Merged PRs: 3" <<< "$out" || fail "text: merged"
 grep -q "Opened by an App, with trailers on every commit: 1 (33%). The gate" <<< "$out" || fail "text: trailers"
 grep -q "Any author, with trailers on every commit: 2 (67%). Not the gate." <<< "$out" || fail "text: any author"
 grep -q "Body links a run record: 1, 1 of them App PRs with trailers. 1 more say KM was off" <<< "$out" || fail "text: run record"
+grep -qx "Review time: 5 /review-time comments on 3 PRs, 16 minutes, by the latest on each PR" <<< "$out" || fail "text: review time"
 grep -q "^Handoffs: 2 notes, 1 with a valid verdict" <<< "$out" || fail "text: handoffs"
-grep -Eq '^#3 +2026-12-15T00:00:00Z +u3 +no 0/1 +missing' <<< "$out" || fail "text: PR row"
+grep -Eq '^#3 +2026-12-15T00:00:00Z +u3 +no 0/1 +missing +3$' <<< "$out" || fail "text: PR row"
 
 echo "== bad arguments"
 for args in "--since 14" "--since 3y" "--after yesterday" "--repo nope" "--bogus"; do
