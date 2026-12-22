@@ -79,6 +79,22 @@ body "No record here"
 body "Run record: none (KM off)"
 [[ $(bash "$lint" --commits one.json --body body.txt --summary) == '{"commits":1,"bad":0,"record":"off"}' ]] || fail "summary, KM off"
 
+echo "== --require-model wants a model's name and version"
+for name in "Claude Opus 5.5" "Claude Fable 5" "claude opus 5.5" "Claude Opus 5.5 (1M context)"; do
+  commit abc123 "Named"$'\n\n'"Co-Authored-By: $name <noreply@anthropic.com>"$'\nAME-Run: '"$run"$'\nAME-Stack: '"$stack" | jq -s . > named.json
+  [[ $(bash "$lint" --commits named.json --body body.txt --require-model --summary) == *'"bad":0,'* ]] || fail "'$name' failed"
+done
+for name in "Claude" "Claude Code" "Claude Code 2.1" "Claude Opus" "Opus 5.5" "claude-opus-5-5"; do
+  commit abc123 "Unnamed"$'\n\n'"Co-Authored-By: $name <noreply@anthropic.com>"$'\nAME-Run: '"$run"$'\nAME-Stack: '"$stack" | jq -s . > unnamed.json
+  [[ $(bash "$lint" --commits unnamed.json --body body.txt --require-model --summary) == *'"bad":1,'* ]] || fail "'$name' passed"
+  # Without the flag the old rule holds: the address is enough.
+  [[ $(bash "$lint" --commits unnamed.json --body body.txt --summary) == *'"bad":0,'* ]] || fail "'$name' failed the old rule"
+done
+grep -q "must name the model" <<< "$(bash "$lint" --commits unnamed.json --body body.txt --require-model)" || fail "no hint"
+if grep -q "must name the model" <<< "$(bash "$lint" --commits unnamed.json --body body.txt)"; then fail "a hint for the old rule"; fi
+rule_pr=$(bash "$lint" --model-rule-pr)
+[[ $rule_pr =~ ^[0-9]+$ ]] || fail "--model-rule-pr"
+
 echo "== --post makes one comment, then updates it, and leaves others' comments alone"
 mkdir bin
 # The sandbox has no /usr/bin/env, so the fake names bash by its path.
@@ -93,12 +109,16 @@ case $args in
   *"-X PATCH repos/o/r/issues/comments/"*) echo '{}' ;;
   *"repos/o/r/pulls/7/commits"*) cat "$FAKE/commits.json" ;;
   *"repos/o/r/issues/7/comments"*) cat "$FAKE/comments.json" ;;
-  *"repos/o/r/pulls/7 --jq .body // \"\""*) cat "$FAKE/body.txt" ;;
+  "api repos/o/r/pulls/7") cat "$FAKE/pr.json" ;;
+  "api repos/o/r/pulls/$RULE_PR") cat "$FAKE/rule.json" ;;
   *) echo "fake gh: no answer for $args" >&2; exit 1 ;;
 esac
 EOF
 chmod +x bin/gh
-export FAKE=$root PATH=$root/bin:$PATH
+export FAKE=$root RULE_PR=$rule_pr PATH=$root/bin:$PATH
+pr_opened() { jq -n --arg at "$1" --rawfile body body.txt '{created_at: $at, body: $body}' > pr.json; }
+pr_opened 2026-12-20T00:00:00Z
+echo '{"merged_at": null}' > rule.json
 cp one.json commits.json
 jq -n '[{id: 5, user: {login: "someone"}, body: "<!-- ame-trailer-lint -->\nnot ours"}]' > comments.json
 bash "$lint" --repo o/r --pr 7 --post || fail "post exited non-zero"
@@ -109,6 +129,19 @@ jq -n '[{id: 5, user: {login: "someone"}, body: "<!-- ame-trailer-lint -->"},
 bash "$lint" --repo o/r --pr 7 --post
 grep -q -- "-X PATCH repos/o/r/issues/comments/9 " calls || fail "no update: $(cat calls)"
 if grep -q -- "-X POST\|comments/5" calls; then fail "a second comment, or someone else's comment changed"; fi
+
+echo "== only a PR opened after the rule merged needs a model's name"
+cp unnamed.json commits.json
+bad() { bash "$lint" --repo o/r --pr 7 --summary | jq .bad; }
+pr_opened 2026-12-25T00:00:00Z
+[[ $(bad) == 0 ]] || fail "the rule held before it merged"
+echo '{"merged_at": "2026-12-24T00:00:00Z"}' > rule.json
+[[ $(bad) == 1 ]] || fail "a new PR passed with no model"
+pr_opened 2026-12-23T00:00:00Z
+[[ $(bad) == 0 ]] || fail "the rule reached a PR opened before it merged"
+rm rule.json
+pr_opened 2026-12-25T00:00:00Z
+[[ $(bad) == 0 ]] || fail "a repo without the rule's PR"
 
 echo "== it always exits 0"
 bash "$lint" --repo o/r --pr 8 --post 2> /dev/null || fail "an unknown PR failed the job"

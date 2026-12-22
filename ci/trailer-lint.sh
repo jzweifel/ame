@@ -8,7 +8,8 @@
 # the PR body, so a PR can't put its own text into the comment.
 #
 # usage: trailer-lint.sh --repo <owner/name> --pr <number> [--post | --summary]
-#        trailer-lint.sh --commits <file> --body <file> [--summary]
+#        trailer-lint.sh --commits <file> --body <file> [--require-model] [--summary]
+#        trailer-lint.sh --model-rule-pr
 #
 # The first form reads the PR through `gh api`. Without --post it prints the comment.
 # The second form reads saved API output, for tests and the metrics app: the commits as the
@@ -18,18 +19,26 @@
 # rules, not a copy of them: {"commits": <checked>, "bad": <missing a trailer>,
 # "record": "ok" | "off" | "unnamed" | "missing"}. "off" is a line that says KM was off: it
 # passes, but it links no record.
+#
+# --require-model fails a commit whose co-author line names no model, such as "Claude Code".
+# Without it, any co-author line with Anthropic's address passes. The first form turns it on
+# for a PR opened after the PR that added the rule merged, so older PRs keep their result.
+# --model-rule-pr prints that PR's number, for a caller that has the PRs' dates itself.
 set -uo pipefail
 
 marker='<!-- ame-trailer-lint -->'
+model_rule_pr=81
 uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
-repo="" pr="" post=false summary=false commits_file="" body_file=""
+repo="" pr="" post=false summary=false require_model=false commits_file="" body_file=""
 while (($#)); do
   case $1 in
     --repo) repo=${2:-}; shift 2 ;;
     --pr) pr=${2:-}; shift 2 ;;
     --post) post=true; shift ;;
     --summary) summary=true; shift ;;
+    --require-model) require_model=true; shift ;;
+    --model-rule-pr) echo "$model_rule_pr"; exit 0 ;;
     --commits) commits_file=${2:-}; shift 2 ;;
     --body) body_file=${2:-}; shift 2 ;;
     *) echo "trailer-lint: unknown option $1" >&2; exit 0 ;;
@@ -45,9 +54,16 @@ if [[ -n $repo ]]; then
     exit 0
   fi
   if ! gh api --paginate "repos/$repo/pulls/$pr/commits" | jq -s 'add // []' > "$work/commits.json" ||
-    ! gh api "repos/$repo/pulls/$pr" --jq '.body // ""' > "$work/body.txt"; then
+    ! gh api "repos/$repo/pulls/$pr" > "$work/pr.json"; then
     echo "trailer-lint: could not read PR $pr" >&2
     exit 0
+  fi
+  jq -r '.body // ""' "$work/pr.json" > "$work/body.txt"
+  # GitHub times are ISO in UTC, so they compare as text. No merge time means no rule yet.
+  opened=$(jq -r '.created_at // empty' "$work/pr.json")
+  rule_from=$(gh api "repos/$repo/pulls/$model_rule_pr" 2> /dev/null | jq -r '.merged_at? // empty' 2> /dev/null)
+  if [[ -n $opened && -n $rule_from && $opened > $rule_from ]]; then
+    require_model=true
   fi
   commits_file=$work/commits.json
   body_file=$work/body.txt
@@ -59,8 +75,19 @@ fi
 
 mark() { if [[ $1 == yes ]]; then echo "✅"; else echo "❌"; fi; }
 
+# Whether a commit's trailers have a co-author line that passes. A model's name is a family
+# and a version, such as "Claude Opus 5.5", with an optional note in brackets after it.
+co_author_ok() {
+  if $require_model; then
+    grep -Ei '^co-authored-by: claude [a-z]+ [0-9]+(\.[0-9]+)*( \([^()]*\))? *<noreply@anthropic\.com>$' <<< "$1" |
+      grep -Eiqv '^co-authored-by: claude code '
+  else
+    grep -Eiq '^co-authored-by: .+<noreply@anthropic\.com>$' <<< "$1"
+  fi
+}
+
 # One row per commit: short SHA, then a mark for each trailer. Merge commits carry no run.
-rows="" bad=0 total=0
+rows="" bad=0 total=0 no_model=0
 while IFS=$'\t' read -r sha parents; do
   [[ $sha =~ ^[0-9a-f]+$ ]] || continue
   if ((parents > 1)); then
@@ -70,7 +97,7 @@ while IFS=$'\t' read -r sha parents; do
   jq -r --arg sha "$sha" '.[] | select(.sha == $sha) | .commit.message' "$commits_file" > "$work/msg"
   trailers=$(git interpret-trailers --parse < "$work/msg" 2> /dev/null || true)
   co=no run=no stack=no
-  grep -Eiq '^co-authored-by: .+<noreply@anthropic\.com>$' <<< "$trailers" && co=yes
+  if co_author_ok "$trailers"; then co=yes; else no_model=$((no_model + 1)); fi
   grep -Eq "^AME-Run: $uuid$" <<< "$trailers" && run=yes
   grep -Eq '^AME-Stack: [0-9a-z]{32}$' <<< "$trailers" && stack=yes
   if [[ $co$run$stack != yesyesyes ]]; then
@@ -113,6 +140,10 @@ fi
       echo "Every commit carries the AME trailers ($total checked)."
     else
       echo "$bad of $total commits miss an AME trailer. Commits made in an AME box get them from its git hooks."
+    fi
+    if $require_model && ((no_model > 0)); then
+      echo
+      echo "The co-author line must name the model and its version, such as \`Claude Opus 5.5\`."
     fi
   fi
   echo

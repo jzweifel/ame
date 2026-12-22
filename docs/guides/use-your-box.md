@@ -58,6 +58,6 @@ MCP servers you add yourself stay. To make a change permanent, put it in your pe
 
 ## Tips
 
-- Commits get `AME-Run` and `AME-Stack` trailers from a hook in the box. Leave them, they tie each change to the run and stack that made it.
+- Commits get `AME-Run` and `AME-Stack` trailers from a hook in the box. The hook also puts the session's model in the co-author line, so `Claude Code` becomes, for example, `Claude Opus 5.5`. Leave them, they tie each change to the run and stack that made it.
 - The box keeps knowledge in `~/km`: a clone of your knowledge repo, or a local repo that never pushes. Write to it with `ame-km`, not `git`. Your identity can turn it off with `km.mode = "off"`. Each session leaves a record in `~/km/runs/`, with secrets redacted.
 - If Remote Control exits, its window restarts it after 10 seconds.

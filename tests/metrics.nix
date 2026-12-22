@@ -14,6 +14,7 @@ pkgs.runCommand "check-metrics"
   ''
     mkdir work
     cd work
+    export TRAILER_LINT=${../ci/trailer-lint.sh}
     bash ${./metrics.sh}
     touch $out
   ''

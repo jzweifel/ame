@@ -15,6 +15,7 @@ The flake outputs, the `lib.mkAme` and `lib.mkDeploy` interfaces, and what a box
 | `checks.<system>.deploy` | A NixOS VM test that deploys the fake stack to a single-node k3s and checks that both boxes come up |
 | `packages.<system>.fast-checks` | Builds every check except the VM tests, `box` and `deploy`, and evaluates `example-host`. Linux only, like the checks |
 | `checks.<system>.trailer-lint` | Runs `ci/trailer-lint.sh` on saved pull request data, with a fake `gh`, and runs shellcheck on it |
+| `checks.<system>.run-trailers` | Runs the commit hook on scratch commits and transcripts: the run, stack and model trailers |
 | `apps.<system>.deploy` | Deploys the fake identities in `examples/demo` to Rancher Desktop with the `demo` profile. See [Try AME on a laptop](guides/try-it-on-a-laptop.md) |
 | `apps.<system>.deploy-staging` | Deploys the fake identities in `examples/staging` to the staging host, `ame-stg`, with the `staging` profile. It runs in a box that holds the staging credentials |
 | `apps.<system>.metrics` | Prints the exit measurement for merged PRs and KM handoffs over one window. See [Measure the loop](#measure-the-loop) |
@@ -185,13 +186,13 @@ nix flake check path:.                     # every check, VM tests included
 
 The VM tests, `box` and `deploy`, need a builder with KVM and take 20 minutes or more. The `VM tests` workflow runs them on each pull request.
 
-The `Trailer lint` workflow comments on each pull request. It says whether each commit carries a model `Co-Authored-By`, `AME-Run: <uuid>` and `AME-Stack: <hash>`, and whether the body has a `Run record:` line with a run id, or `Run record: none (KM off)`. Other trailers in the same block, such as Entire's `Entire-Checkpoint`, do not change the result, but the trailers must sit in the last paragraph of the message. It updates its one comment on each push or edit, and never fails, so it never blocks a merge. It runs on `pull_request`. On a pull request from a fork, the token can't comment, so the lint writes its result to the run's summary instead. It fetches `ci/trailer-lint.sh` from the base commit and reads the commits and the body through the API. Run the same check by hand, without posting:
+The `Trailer lint` workflow comments on each pull request. It says whether each commit carries a `Co-Authored-By` that names a model, `AME-Run: <uuid>` and `AME-Stack: <hash>`, and whether the body has a `Run record:` line with a run id, or `Run record: none (KM off)`. Other trailers in the same block, such as Entire's `Entire-Checkpoint`, do not change the result, but the trailers must sit in the last paragraph of the message. The co-author line must name the model and its version, such as `Claude Opus 5.5`, but only on pull requests opened after [#81](https://github.com/jzweifel/ame/pull/81) merged. On older ones, any co-author line with Anthropic's address passes. The script holds that number as `model_rule_pr`, so a fork that wants the rule sets its own. It updates its one comment on each push or edit, and never fails, so it never blocks a merge. It runs on `pull_request`. On a pull request from a fork, the token can't comment, so the lint writes its result to the run's summary instead. It fetches `ci/trailer-lint.sh` from the base commit and reads the commits and the body through the API. Run the same check by hand, without posting:
 
 ```bash
 bash ci/trailer-lint.sh --repo <owner>/<repo> --pr <number>
 ```
 
-Add `--summary` to get one JSON line in place of the comment: `{"commits": 3, "bad": 0, "record": "ok"}`. `record` is `ok` for a run id, `off` for `none (KM off)`, `unnamed` or `missing`.
+With saved data (`--commits` and `--body`), add `--require-model` to ask for the model's name. Add `--summary` to get one JSON line in place of the comment: `{"commits": 3, "bad": 0, "record": "ok"}`. `record` is `ok` for a run id, `off` for `none (KM off)`, `unnamed` or `missing`.
 
 ## Measure the loop
 
@@ -214,7 +215,7 @@ nix run path:.#metrics -- --since 30d --until 398c0f4 --json
 
 It prints:
 
-- **Merged PRs**, and how many an App opened with the trailers on every commit, with their share. These count as AME runs. It also prints the share of PRs from any author with trailers, apart, because a person's PR can carry trailers too. It runs `ci/trailer-lint.sh --summary` on each PR, so it counts by the lint's rules.
+- **Merged PRs**, and how many an App opened with the trailers on every commit, with their share. These count as AME runs. It also prints the share of PRs from any author with trailers, apart, because a person's PR can carry trailers too. It runs `ci/trailer-lint.sh --summary` on each PR, so it counts by the lint's rules, and it asks for a model's name only where the lint does.
 - **PRs opened by a GitHub App**, such as the AME App.
 - **PRs whose body links a run record** by its run id. `Run record: none (KM off)` passes the lint, but it links no record, so it is counted apart.
 - **`/review-time <minutes>` comments** on those PRs, from people only. A bot's comment doesn't count.

@@ -53,7 +53,7 @@ If a step needs both repos, the thread opens a PR in each. The homelab PR bumps 
 - **Small PRs, one purpose each.** When several steps depend on each other, stack them or combine them, so the owner merges once.
 - **Public names.** This repo is public. Docs use placeholders such as the owner, user-a, user-b, `<homelab-repo>` and the OIDC provider. Real names stay out of the repo.
 - **Code comments stand on their own.** Code and option descriptions never cite ADR, PDR or DDD numbers. Docs and PR text may cite them.
-- **Commit trailers.** Commits made in a box carry `AME-Run`, `AME-Stack` and a model co-author trailer.
+- **Commit trailers.** Commits made in a box carry `AME-Run`, `AME-Stack` and a co-author trailer that names the model. The box's commit hook writes all three.
 - **Clear writing.** Short sentences, active voice, no hard-wrapped Markdown.
 - **Formatting.** nixfmt from the pinned nixpkgs at default width.
 - **Nix on this repo.** The repo uses SHA-256 git objects. Use `path:.` for local flake commands.

@@ -24,13 +24,18 @@ let
     set -euo pipefail
     cd "$(mktemp -d)"
     hook=$(jq -r '.hooks.SessionStart[0].hooks[0].command' /etc/claude-code/managed-settings.json)
-    echo '{"session_id":"run-1","model":"model-1"}' | CLAUDE_ENV_FILE=$PWD/env "$hook"
+    echo '{"session_id":"run-1"}' | CLAUDE_ENV_FILE=$PWD/env "$hook"
     . ./env
+    # The hook reads the model from the session's transcript.
+    mkdir -p ~/.claude/projects/run-trailers
+    echo '{"type":"assistant","message":{"model":"claude-opus-5-5"}}' > ~/.claude/projects/run-trailers/run-1.jsonl
     git init -q repo
-    git -C repo commit -q --allow-empty -m test
+    git -C repo commit -q --allow-empty -m test -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+    rm -r ~/.claude/projects/run-trailers
     msg=$(git -C repo log -1 --format=%B)
     grep -qx "AME-Run: run-1" <<< "$msg"
     grep -qx "AME-Stack: ''${AME_STACK_HASH:?}" <<< "$msg"
+    [[ $(grep -i "^co-authored-by:" <<< "$msg") == "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" ]]
   '';
   # Runs in the box over SSH: a commit and a session that print two secrets, then the
   # SessionEnd hook as Claude Code would call it. The record must hold neither secret.

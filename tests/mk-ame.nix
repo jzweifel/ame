@@ -152,19 +152,22 @@ assert fails
         git init -q repo
         git -C repo commit -q --allow-empty -m "by hand"
         (! git -C repo log -1 --format=%B | grep -q AME-Run)
-        echo '{"session_id":"run-1","model":"model-1"}' | CLAUDE_ENV_FILE=$TMPDIR/claude-env $hook
+        mkdir -p $HOME/.claude/projects/p
+        echo '{"type":"assistant","message":{"model":"claude-opus-5-5"}}' > $HOME/.claude/projects/p/run-1.jsonl
+        echo '{"session_id":"run-1"}' | CLAUDE_ENV_FILE=$TMPDIR/claude-env $hook
         (
           . $TMPDIR/claude-env
           git -C repo commit -q --allow-empty -m "by an agent"
-          git -C repo commit -q --allow-empty -m "co-authored" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
+          git -C repo commit -q --allow-empty -m "co-authored" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
           git -C repo commit -q --allow-empty --amend --no-edit
         )
         agent=$(git -C repo log -1 --skip=1 --format=%B)
         grep -qx "AME-Run: run-1" <<< "$agent"
         grep -qx "AME-Stack: stack-1" <<< "$agent"
-        grep -qx "Co-Authored-By: model-1 <noreply@anthropic.com>" <<< "$agent"
-        # An existing model co-author stays the only one, and an amend adds no duplicates.
+        grep -qx "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" <<< "$agent"
+        # A generic co-author gets the model's name, and an amend adds no duplicates.
         amended=$(git -C repo log -1 --format=%B)
+        grep -qx "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" <<< "$amended"
         test "$(grep -c -i "^co-authored-by:" <<< "$amended")" = 1
         test "$(grep -c "^AME-Run: run-1$" <<< "$amended")" = 1
         # The post-commit hook logs each of the run's commits, the amend too, for its run record.
