@@ -17,7 +17,7 @@ The flake outputs, the `lib.mkAme` and `lib.mkDeploy` interfaces, and what a box
 | `checks.<system>.trailer-lint` | Runs `ci/trailer-lint.sh` on saved pull request data, with a fake `gh`, and runs shellcheck on it |
 | `checks.<system>.run-trailers` | Runs the commit hook on scratch commits and transcripts: the run, stack and model trailers |
 | `apps.<system>.deploy` | Deploys the fake identities in `examples/demo` to Rancher Desktop with the `demo` profile. See [Try AME on a laptop](guides/try-it-on-a-laptop.md) |
-| `apps.<system>.deploy-staging` | Deploys the fake identities in `examples/staging` to the staging host, `ame-stg`, with the `staging` profile. It runs in a box that holds the staging credentials |
+| `apps.<system>.deploy-staging` | Deploys the fake identities in `examples/staging` to the staging host, `ame-stg`, with the `staging` profile. Both boxes ship every skill in `skills/`, so a skill change can be checked there. It runs in a box that holds the staging credentials |
 | `apps.<system>.metrics` | Prints the exit measurement for merged PRs and KM handoffs over one window. See [Measure the loop](#measure-the-loop) |
 | `checks.<system>.metrics` | Runs `ame-metrics` with a fake `gh` and a scratch KM repo |
 | `skills/ame-dev` | The skill that box agents follow to change AME: build on the builder, deploy to `ame-stg`, open a draft PR |
