@@ -43,6 +43,14 @@ You work in an AME box. The box can build on the boxes' builder and deploy to th
    ```
 
    The record doesn't exist yet when the PR opens. Run capture writes it when the session stops, at the same path. If `ame-km status` says KM is off, write `Run record: none (KM off)`.
+
+   Then wait for CI. Run this command in the background, with the Bash tool's `run_in_background`:
+
+   ```bash
+   gh pr checks <pr> --watch
+   ```
+
+   It exits when every check has finished, and the session wakes with the result. Don't write a sleep loop: a foreground `sleep` is blocked. Exit 0 means that every check passed. Exit 1 means that a check failed, or that no check has started yet: the output says which. If it says `no checks reported`, run it again. Before you report the result, check that the list holds `vm-test (box)` and `vm-test (deploy)`. They don't run on a PR that changes only `docs/` or the top-level README. If a check failed, fix the cause, push and wait again.
 8. File what slowed you down: one short item for each, such as a slow test or a missing tool. Leave out anything that holds a secret.
 
    ```bash
