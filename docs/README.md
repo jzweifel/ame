@@ -64,5 +64,5 @@ How we work: [process.md](process.md) (living). Milestone retrospectives: [retro
 |---|---|
 | [HLD-0001: AME platform](design/hld-0001-ame-platform.md) | Draft |
 | [DDD-0001: M0 homelab boxes](design/ddd-0001-m0-homelab-boxes.md) | Draft |
-| [DDD-0002: M1 seed and attended dogfooding loop](design/ddd-0002-m1-attended-self-building.md) | Draft, revised after M0 |
+| [DDD-0002: M1 seed and attended dogfooding loop](design/ddd-0002-m1-attended-self-building.md) | M1 exited 2026-12-23, [gaps carried into M2](retros/m1.md#close-out-and-remeasure-dec-23) |
 | [DDD-0003: KM v0 seed and boxes without a KM repo](design/ddd-0003-km-seed-and-km-optional-boxes.md) | Draft |

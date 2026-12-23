@@ -1,6 +1,6 @@
 # DDD-0002: M1 seed and attended dogfooding loop
 
-- Status: Draft, revised 2026-12-14 after M0 and after the design review
+- Status: M1 exited 2026-12-23, with three gaps carried into M2. See [the close-out](../retros/m1.md#close-out-and-remeasure-dec-23). Design revised 2026-12-14 after M0 and after the design review
 - Date: 2026-12-12
 - Parent: HLD-0001
 - Source: [AME roadmap: building itself after M0](https://claude.ai/artifact/JTtgqoxSrYJ3RazH38cZvN)
@@ -118,11 +118,11 @@ The coordinator ticks an item when the PR or record that proves it merges, and l
 - [x] A box builds through the builder VM and deploys to ame-stg. First box run, [#29](https://github.com/jzweifel/ame/pull/29), 2026-12-18.
 - [x] The `team/ame` layer is live on user-a's boxes. Since the seed deploy on 2026-12-18.
 - [x] KM v0 is cloned at `~/km` in user-a's boxes. See [the DDD-0003 checks](../spikes/ddd-0003-dod-checks.md#other-dod-items).
-- [ ] Owner review works as D1 says: spike S10's negative tests pass against the live rules on the `ame` repo.
-- [ ] No box holds a `gh` OAuth token: `gh auth status` without the App token fails in each box, and no `hosts.yml` is on a home volume.
-- [ ] D3 holds: `box-user-b` can't push to `<homelab-repo>`, or `main` there is protected.
-- [ ] The owner's OIDC user can't read Secrets in a box namespace, and the App key is in no box namespace.
-- [ ] ame0's API server writes an audit log.
+- [x] Owner review works as D1 says: spike S10's negative tests pass against the live rules on the `ame` repo. 2026-12-22, see [the seed checks](../retros/m1.md#seed-checks). Moving or deleting a `v*` tag is untested, because the repo has no tags.
+- [x] No box holds a `gh` OAuth token: `gh auth status` without the App token fails in each box, and no `hosts.yml` is on a home volume. 2026-12-22, see [the seed checks](../retros/m1.md#seed-checks).
+- [x] D3 holds: `box-user-b` can't push to `<homelab-repo>`, or `main` there is protected. 2026-12-22, see [the seed checks](../retros/m1.md#seed-checks).
+- [x] The owner's OIDC user can't read Secrets in a box namespace, and the App key is in no box namespace. 2026-12-22, see [the seed checks](../retros/m1.md#seed-checks).
+- [x] ame0's API server writes an audit log. 2026-12-22, see [the seed checks](../retros/m1.md#seed-checks).
 - [x] The narrower box owner role replaces `admin` on ame0. [#20](https://github.com/jzweifel/ame/pull/20); a read-only check on ame0 on 2026-12-18 found the old admin bindings gone.
 - [x] An end-to-end run from `box-user-a` goes from a change to a smoke test on ame-stg to a draft PR. [#29](https://github.com/jzweifel/ame/pull/29), 2026-12-18.
 
@@ -136,7 +136,7 @@ The coordinator ticks an item when the PR or record that proves it merges, and l
 - [x] 6. Friction issues. [#46](https://github.com/jzweifel/ame/pull/46)
 - [x] 7. Charter generator. [#48](https://github.com/jzweifel/ame/pull/48)
 
-**Exit criteria** (see Exit measurement). Measured on 2026-12-20 in [the M1 retro](../retros/m1.md#exit-measurement): the open items below did not pass.
+**Exit criteria** (see Exit measurement). Measured on 2026-12-20 in [the M1 retro](../retros/m1.md#exit-measurement): the open items below did not pass. The owner exited M1 on 2026-12-23 after [a remeasure](../retros/m1.md#close-out-and-remeasure-dec-23) and carries three gaps into M2: 20 handoffs with verdicts, one staging catch, and the 70% two-week share. Items that did not fully pass stay unticked.
 
 - [ ] At least 10 merged PRs, and at least 70% of merges over the last two weeks, come from AME runs with valid trailers.
 - [ ] Each of those PRs links to a run record, and the owner gets from a PR to its transcript in under a minute.
