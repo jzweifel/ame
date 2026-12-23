@@ -218,7 +218,7 @@ It prints:
 - **Merged PRs**, and how many an App opened with the trailers on every commit, with their share. These count as AME runs. It also prints the share of PRs from any author with trailers, apart, because a person's PR can carry trailers too. It runs `ci/trailer-lint.sh --summary` on each PR, so it counts by the lint's rules, and it asks for a model's name only where the lint does.
 - **PRs opened by a GitHub App**, such as the AME App.
 - **PRs whose body links a run record** by its run id. `Run record: none (KM off)` passes the lint, but it links no record, so it is counted apart.
-- **`/review-time <minutes>` comments** on those PRs, from people only. A bot's comment doesn't count.
+- **`/review-time <minutes>` comments** on those PRs, from people only. Write it at the start of a line, in a PR comment or in the body of a review, such as the approval. A comment on a line of the diff doesn't count, and neither does a bot's. If a PR has several, they add up: 2 minutes and then 1 count as 3. To correct a time, edit the comment or review that holds it. A new one adds to it.
 - **Handoffs** from `ame-handoff log`: notes made in the window, how many have a valid verdict, and the verdict files on them. A verdict counts with its note, so a note made before `--after` doesn't count, even if its verdict came later.
 
-It reads GitHub with the `gh` on `PATH` and KM from `AME_KM_DIR`, or `~/km`. It makes two API calls per merged PR, so a long window takes a minute. Exit 2 means a bad argument and 4 means GitHub failed.
+It reads GitHub with the `gh` on `PATH` and KM from `AME_KM_DIR`, or `~/km`. It makes three API calls per merged PR, so a long window takes a minute. Exit 2 means a bad argument and 4 means GitHub failed.
