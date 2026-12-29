@@ -40,6 +40,7 @@ How we work: [process.md](process.md) (living). Milestone retrospectives: [retro
 | 0026 | [Remote Nix builder for boxes](adr/0026-remote-nix-builder-for-boxes.md) (Y) | Accepted |
 | 0027 | [Agents push through an AME GitHub App](adr/0027-agents-push-through-a-github-app.md) | Accepted |
 | 0028 | [Box owners get a narrow role](adr/0028-box-owners-get-a-narrow-role.md) (Y) | Accepted |
+| 0029 | [SSH certificates sign runs](adr/0029-ssh-certificates-sign-runs.md) | Accepted, pending spikes |
 
 ## PDRs
 
@@ -54,7 +55,7 @@ How we work: [process.md](process.md) (living). Milestone retrospectives: [retro
 | 0007 | [Laptop demo target](pdr/0007-laptop-demo-target.md) (Y) | Accepted |
 | 0008 | [Handoff approval](pdr/0008-handoff-approval.md) | Accepted |
 | 0009 | [Native KM editing in AME](pdr/0009-native-km-editing-in-ame.md) (Y) | Accepted |
-| 0010 | [AME builds itself](pdr/0010-ame-builds-itself.md) | Accepted |
+| 0010 | [AME builds itself](pdr/0010-ame-builds-itself.md) | Accepted, M2 gate amended 2026-12-29 |
 | 0011 | [Both identities do agent work and review](pdr/0011-both-identities-do-agent-work-and-review.md) (Y) | Accepted, amended 2026-12-13 |
 | 0012 | [Multiplayer sessions](pdr/0012-multiplayer-sessions.md) | Proposed |
 
@@ -66,3 +67,4 @@ How we work: [process.md](process.md) (living). Milestone retrospectives: [retro
 | [DDD-0001: M0 homelab boxes](design/ddd-0001-m0-homelab-boxes.md) | Draft |
 | [DDD-0002: M1 seed and attended dogfooding loop](design/ddd-0002-m1-attended-self-building.md) | M1 exited 2026-12-23, [gaps carried into M2](retros/m1.md#close-out-and-remeasure-dec-23) |
 | [DDD-0003: KM v0 seed and boxes without a KM repo](design/ddd-0003-km-seed-and-km-optional-boxes.md) | Draft |
+| [DDD-0004: M2, agents run the backlog](design/ddd-0004-m2-agents-run-the-backlog.md) | Draft, decisions made 2026-12-29 |
