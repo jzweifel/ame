@@ -27,3 +27,7 @@ Proposed (from the design notes, not yet built or explicitly agreed):
 
 - Without signing, trailers can be spoofed, which is why widening (ADR-0010) must verify signatures once gitsign lands.
 - gitsign signatures are classical, so they are a tracked exception under ADR-0013.
+
+## Note (2026-12-29): SSH certificates replace gitsign
+
+[ADR-0029](0029-ssh-certificates-sign-runs.md) signs runs with SSH certificates from a signer in the cluster, not with gitsign.

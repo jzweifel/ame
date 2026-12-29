@@ -28,3 +28,7 @@ AME's own boxes, layers and KM become where AME is developed. Each milestone shi
 
 - Later milestones stay rough on purpose and get rewritten when the one before is half done.
 - M3 can't start until API models are added.
+
+## Note (2026-12-29): planted failures join the M2 gate
+
+The owner approved 8 of 9 handoffs in M1, so a judge that always passes would score 89% against the 90% bar. The owner keeps the gate of 90% agreement over the last 50 real handoffs, and adds a second one: the judge must also fail about 10 handoffs that are broken on purpose. [DDD-0004](../design/ddd-0004-m2-agents-run-the-backlog.md) says how.
